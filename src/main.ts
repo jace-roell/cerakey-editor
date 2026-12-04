@@ -28,10 +28,19 @@ function savePassphrase(value: string): void {
   } catch { /* storage blocked */ }
   updatePassphraseUi();
 }
-/** Asks for the passphrase; returns null if the user cancels. Doesn't save it. */
-function promptPassphrase(why: string): string | null {
-  const v = window.prompt(`${why}\n\nEnter the Cerakey file passphrase. It isn't included with this editor; see the README.\nIt's remembered in this browser only.`, "");
-  return v?.trim() ? v.trim() : null;
+function promptPassphrase(reason: string): Promise<string | null> {
+  const dialog = $<HTMLDialogElement>("#passDlg");
+  const input = $<HTMLInputElement>("input", dialog);
+  $("#passReason").textContent = reason;
+  dialog.returnValue = "";
+  dialog.showModal();
+  return new Promise(resolve => {
+    dialog.addEventListener("close", () => {
+      const value = input.value.trim();
+      input.value = "";
+      resolve(dialog.returnValue === "continue" && value ? value : null);
+    }, { once: true });
+  });
 }
 function updatePassphraseUi(): void {
   const missing = !passphrase;
@@ -158,7 +167,7 @@ async function openFile(file: File): Promise<void> {
     } else {
       // Try the configured passphrase, then let the user enter one (once more after a wrong
       // try). A typed passphrase is only remembered after it actually decrypts the file.
-      let candidate = passphrase || promptPassphrase(`"${file.name}" is encrypted.`);
+      let candidate = passphrase || await promptPassphrase(`"${file.name}" is encrypted.`);
       if (!candidate) return;
       for (let attempt = 0; ; attempt++) {
         try {
@@ -167,7 +176,7 @@ async function openFile(file: File): Promise<void> {
           break;
         } catch (e) {
           if (e instanceof MissingPassphraseError || attempt >= 1) throw e;
-          candidate = promptPassphrase(`Couldn't decrypt "${file.name}" with that passphrase.`);
+          candidate = await promptPassphrase(`Couldn't decrypt "${file.name}" with that passphrase.`);
           if (!candidate) throw e;
         }
       }
@@ -200,10 +209,10 @@ function confirmProblems(action: string): boolean {
   const problems = validate();
   return !problems.length || confirm(`Possible problems:\n\n• ${problems.join("\n• ")}\n\n${action} anyway?`);
 }
-function exportEncrypted(): void {
+async function exportEncrypted(): Promise<void> {
   if (!confirmProblems("Export")) return;
   if (!passphrase) {
-    const v = promptPassphrase("Exporting an encrypted file for lab.cerakey.com.");
+    const v = await promptPassphrase("Enter the passphrase to export an encrypted file for lab.cerakey.com.");
     if (!v) return toast("Not exported: no passphrase. Use Export decrypted for a plain JSON copy.", "err");
     savePassphrase(v);
   }

@@ -5,6 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "desktop": "tsc --noEmit && node desktop/build.mjs launch",
+    "desktop:build": "tsc --noEmit && node desktop/build.mjs build",
+    "desktop:install": "tsc --noEmit && node desktop/build.mjs install",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
@@ -14,9 +17,11 @@
     "crypto-js": "4.2.0"
   },
   "devDependencies": {
+    "@electron/packager": "20.3.1",
     "@types/crypto-js": "4.2.2",
     "@types/node": "22.10.2",
     "@types/w3c-web-hid": "1.0.6",
+    "electron": "45.5.0",
     "jsdom": "26.1.0",
     "typescript": "5.6.3",
     "vite": "5.4.11",

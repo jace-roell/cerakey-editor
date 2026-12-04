@@ -28,15 +28,27 @@ export const peak60Layout: LayoutKey[] = (() => {
   return out;
 })();
 
-const pitch = 59;
-const gap = 5;
-
 export function keyStyle(key: LayoutKey): string {
-  return `left:${key.x * pitch}px;top:${key.y * pitch}px;width:${key.w * pitch - gap}px;height:${key.h * pitch - gap}px`;
+  return `left:calc(${key.x} * var(--key-pitch));top:calc(${key.y} * var(--key-pitch));width:calc(${key.w} * var(--key-pitch) - var(--key-gap));height:calc(${key.h} * var(--key-pitch) - var(--key-gap))`;
+}
+
+function boardSize(keys: LayoutKey[]) {
+  return {
+    width: Math.max(...keys.map(key => key.x + key.w)),
+    height: Math.max(...keys.map(key => key.y + key.h)),
+  };
 }
 
 export function boardStyle(keys: LayoutKey[]): string {
-  const width = Math.max(...keys.map(key => key.x + key.w));
-  const height = Math.max(...keys.map(key => key.y + key.h));
-  return `width:${width * pitch - gap}px;height:${height * pitch - gap}px`;
+  const { width, height } = boardSize(keys);
+  return `--board-width:${width};--board-height:${height}`;
+}
+
+/** The same physical layout drawn at card scale. Colors come only from the editor’s RGB values. */
+export function keyboardPreview(keys: LayoutKey[], colors: (key: LayoutKey) => string | undefined): string {
+  const { width, height } = boardSize(keys);
+  return `<div class="mini-kb" aria-hidden="true" style="aspect-ratio:${width}/${height}">${keys.map(key => {
+    const color = colors(key);
+    return `<i style="left:${100 * key.x / width}%;top:${100 * key.y / height}%;width:calc(${100 * key.w / width}% - 2px);height:calc(${100 * key.h / height}% - 2px)${color ? `;--preview-color:${color}` : ""}"></i>`;
+  }).join("")}</div>`;
 }

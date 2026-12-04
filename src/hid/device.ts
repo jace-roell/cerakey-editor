@@ -12,7 +12,24 @@ const ATTEMPTS = 3;
 
 export const hidSupported = (): boolean => typeof navigator !== "undefined" && "hid" in navigator;
 
-export class KeyboardDevice {
+export function matchesPeak(device: HIDDevice): boolean {
+  return HID_FILTERS.some(filter => filter.vendorId === device.vendorId && filter.productId === device.productId &&
+    device.collections.some(c => c.usagePage === filter.usagePage && c.usage === filter.usage));
+}
+
+export interface KeyboardConnection {
+  readonly name: string;
+  readonly vendorId: number;
+  readonly productId: number;
+  readonly hid?: HIDDevice;
+  readonly simulated?: boolean;
+  onTraffic: ((dir: "out" | "in", bytes: Uint8Array) => void) | null;
+  send(p: Uint8Array): Promise<Uint8Array>;
+  close(): Promise<void>;
+  info(): Promise<{ protocol: string; appVersion: string; sn: string }>;
+}
+
+export class KeyboardDevice implements KeyboardConnection {
   private queue: Uint8Array[] = [];
   private waiter: ((d: Uint8Array | null) => void) | null = null;
   /** Optional wire log for debugging: called for every packet sent and received. */
@@ -26,19 +43,10 @@ export class KeyboardDevice {
   get vendorId(): number { return this.hid.vendorId; }
   get productId(): number { return this.hid.productId; }
 
-  /** Opens a device the page already has permission for, or asks the user to pick one. */
-  static async connect(prompt: boolean): Promise<KeyboardDevice | null> {
-    if (!hidSupported()) throw new Error("WebHID isn't available. Use Chrome or Edge, served from localhost (npm run dev).");
-    const isVendorIface = (d: HIDDevice) => HID_FILTERS.some(f => f.vendorId === d.vendorId && f.productId === d.productId) &&
-      d.collections.some(c => c.usagePage === 65456 && c.usage === 1);
-    let dev = (await navigator.hid.getDevices()).find(isVendorIface);
-    if (!dev && prompt) {
-      const picked = await navigator.hid.requestDevice({ filters: HID_FILTERS });
-      dev = picked.find(isVendorIface);
-    }
-    if (!dev) return null;
-    if (!dev.opened) await dev.open();
-    return new KeyboardDevice(dev);
+  static async open(hid: HIDDevice): Promise<KeyboardDevice> {
+    if (!matchesPeak(hid)) throw Error("Select a Peak60 keyboard interface.");
+    if (!hid.opened) await hid.open();
+    return new KeyboardDevice(hid);
   }
 
   async close(): Promise<void> {

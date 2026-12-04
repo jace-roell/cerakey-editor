@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { boardStyle, peak60Layout } from "../src/layout";
 import { parseDefinition } from "../src/via/definition";
 import { matchesVia, type ViaPort } from "../src/via/device";
+import { zen75 } from "../src/via/zen75";
 import { Keymap, readKeymap, readLight, validateSnapshot, writeLight } from "../src/via/keymap";
 
 const layout = {
@@ -47,7 +48,7 @@ describe("board definitions", () => {
     expect(board.keys[1]).toMatchObject({ x: 1.25, y: 0 });
     expect(board.keys[2]).toMatchObject({ r: 3, c: 14, x: 0, y: 1, w: 2 });
     expect(board.keys[3]).toMatchObject({ r: 2, c: 14, y: 2, w: 1 });
-    expect(boardStyle(peak60Layout)).toBe("width:880px;height:290px");
+    expect(boardStyle(peak60Layout)).toBe("--board-width:15;--board-height:5");
     expect(peak60Layout).toHaveLength(61);
   });
   it.each([
@@ -64,6 +65,7 @@ describe("board definitions", () => {
   });
   it.skipIf(!process.env.CERAKEY_VIA_DEFINITION)("imports the vendor ZEN75 definition", () => {
     const zen = parseDefinition(JSON.parse(readFileSync(process.env.CERAKEY_VIA_DEFINITION!, "utf8")));
+    expect(zen75).toMatchObject({ vendorId: zen.vendorId, productId: zen.productId, keys: zen.keys, lights: zen.lights });
     expect(zen.keys).toHaveLength(84);
     expect(zen.customCodes).toHaveLength(14);
     expect(zen.lights.map(c => c.id)).toEqual([1, 2, 3, 4]);

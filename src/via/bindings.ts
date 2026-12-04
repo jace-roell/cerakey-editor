@@ -36,7 +36,8 @@ export function bindings(board: Definition, snapshot: Snapshot): Map<number, Bin
     add("Layers", base + i, `${name}(${i})`, `${action} layer ${i}`));
   const macroBase = snapshot.protocol === 11 ? 0x7702 : 0x7700;
   const macroLimit = snapshot.protocol === 11 ? 16 : 128;
-  // The backup has no macro count. Offer slots already referenced by this keymap.
+  for (let i = 0; i < (snapshot.macros?.count ?? 0); i++) add("Macro", macroBase + i, "M" + i, "Play macro " + i);
+  // Older keymap-only backups expose only macro slots already referenced.
   for (const code of used) {
     if (code >= macroBase && code < macroBase + macroLimit) add("Macro", code, "M" + (code - macroBase), "Play macro " + (code - macroBase));
   }

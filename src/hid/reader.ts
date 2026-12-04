@@ -3,7 +3,7 @@
 // per-key performance, advanced keys, lighting, macros).
 import { LAYOUT } from "../config";
 import type { KeyConfig, KeyboardConfig, Macro, Rgb } from "../types";
-import type { KeyboardDevice } from "./device";
+import type { KeyboardConnection } from "./device";
 import * as P from "./protocol";
 
 export interface Sender {
@@ -23,7 +23,7 @@ async function request(dev: Sender, p: Uint8Array, echo = 2): Promise<Uint8Array
   throw new Error(`Unexpected reply to ${h(p)}: got ${h(last!)}`);
 }
 
-function emptyKey(row: number, col: number): KeyConfig {
+export function emptyKey(row: number, col: number): KeyConfig {
   const slot = () => ({ keyValue: -1, bindKeyValue: 0, defaultKeycode: 0 });
   const layers = () => ({ fn0: slot(), fn1: slot(), fn2: slot(), fn3: slot() });
   return {
@@ -151,7 +151,7 @@ export async function readConfig(
   };
 }
 
-export const identityOf = (d: KeyboardDevice): DeviceIdentity => {
-  const col = d.hid.collections.find(c => c.usagePage === 65456);
+export const identityOf = (d: KeyboardConnection): DeviceIdentity => {
+  const col = d.hid?.collections.find(c => c.usagePage === 65456);
   return { vendorId: d.vendorId, productId: d.productId, productName: d.name, usagePage: col?.usagePage, usage: col?.usage };
 };

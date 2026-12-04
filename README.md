@@ -18,8 +18,8 @@ The ZEN75 uses the same editor toolbar and read/edit/write flow as the Peak60. I
 
 The editor also supports other single-layout VIA definitions with rectangular keys. USB access supports VIA protocol versions 11 and 12.
 
-1. Click **Open layout or config…** and select the keyboard definition, such as `ZEN75.json`.
-2. Connect the keyboard by USB, then click **Read from keyboard** and select the matching keyboard. **Connect keyboard** can also connect without reading.
+1. Set the ZEN75 to wired mode and plug it in over USB.
+2. Click **Connect keyboard** or **Read from keyboard**, then choose the ZEN75. Its [published VIA layout](https://drive.google.com/file/d/11W_VxQ6CNzMBq3MlwxgEIBDZpndku19R/view) is built in and the editor reads the settings when it first connects. To use another VIA definition or a custom ZEN75 layout, import it through **Open file…**.
 3. Select a layer above the keyboard.
 4. Click a key to change. For multiple keys, hold Shift, Ctrl, or Command as you click each additional key.
 5. Under **Keymap**, select a category and assignment. Numeric keycodes are available under **Enter a keycode**.
@@ -32,7 +32,7 @@ If a write fails, close the write dialog, keep the editor open, and reconnect if
 
 ### Save or restore settings
 
-**Export configuration** saves all layers, loaded macro storage, and available lighting settings, including pending changes. To restore an export, open the matching keyboard definition, read the keyboard, open the backup using **Open file…**, review the changes, and write them. Older keymap-only backups still work.
+**Export configuration** saves all layers, loaded macro storage, and available lighting settings, including pending changes. To restore an export, connect and read the matching keyboard, open the backup using **Open file…**, review the changes, and write them. Older keymap-only backups still work.
 
 ### ZEN75 presets
 
@@ -64,12 +64,12 @@ The VIA format differs from Peak60's `keyboard_config.json`; copying Peak60 fiel
 ## Test without a keyboard
 
 1. Expand **Developer mode** beneath the toolbar.
-2. Choose **Peak60** or **ZEN75 (sample VIA layout)**.
+2. Choose **Peak60** or **ZEN75**.
 3. Click **Load simulated keyboard**.
 
 Both simulated keyboards support reading, editing, writing, Auto-write, undo, and disconnect/reconnect. The ZEN75 demo includes presets, Raw JSON, and simulated macro storage. Settings stay in memory across simulated reconnects. Loading a new simulated keyboard or reloading the page resets them. A banner identifies developer mode; USB access is never used while it is active. Its Auto-write preference is separate from hardware mode.
 
-The ZEN75 demo uses an illustrative 75% layout rather than a bundled vendor definition. To test your exact layout, open its VIA definition while developer mode is active. Use **Read from keyboard** to populate it from a new simulated device.
+The ZEN75 demo uses the same physical layout as the wired keyboard, with sample bindings. To test a custom layout, open its VIA definition in developer mode, then click **Read from keyboard** to load simulated settings.
 
 Click **Exit developer mode** to return to hardware use. Unwritten edits prompt before switching or exiting. Simulation exercises the editor and packet handling; it does not verify real keyboard firmware behavior.
 

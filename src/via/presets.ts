@@ -1,4 +1,5 @@
 import type { Definition } from "./definition";
+import { colorHex } from "./color";
 import type { Snapshot } from "./keymap";
 
 export interface ViaPreset {
@@ -8,6 +9,26 @@ export interface ViaPreset {
   description: string;
   apply(): void;
 }
+function solidEffect(board: Definition) {
+  return board.lights.find(c => c.id === 2)?.choices?.find(([label]) =>
+    /^(solid( color)?|static( color)?|plain)$/i.test(label.replaceAll("_", " ")))?.[1];
+}
+
+export function lightingPreview(board: Definition, lights: Map<number, number[]>, brightnessOnly = false): string | undefined {
+  const effect = lights.get(2)?.[0];
+  if (effect === 0) return undefined;
+  const color = lights.get(4);
+  const solid = effect !== undefined && effect === solidEffect(board) && color &&
+    !board.lights.find(c => c.id === 4)?.excludedEffects.includes(effect);
+  if (!solid && !brightnessOnly) return undefined;
+  const brightness = board.lights.find(c => c.id === 1);
+  const value = lights.get(1)?.[0];
+  const intensity = brightness && value !== undefined ? Math.max(0, Math.min(100, Math.round(100 * value / brightness.max))) : 100;
+  if (!intensity) return undefined;
+  const tint = solid ? colorHex(color) : "#cbd0d4";
+  return `color-mix(in srgb, ${tint} ${intensity}%, #242629)`;
+}
+
 /** Match bindings and declared lighting controls, without assuming Peak60 matrix addresses or effect IDs. */
 export function viaPresets(board: Definition, snapshot: Snapshot, lights: Map<number, number[]>, layer: number): ViaPreset[] {
   const presets: ViaPreset[] = [];
@@ -44,11 +65,11 @@ export function viaPresets(board: Definition, snapshot: Snapshot, lights: Map<nu
   }
   const effect = board.lights.find(c => c.id === 2 && lights.has(2));
   const color = board.lights.find(c => c.id === 4 && lights.has(4));
-  const solid = effect?.choices?.find(([label]) => /^(solid( color)?|static( color)?|plain)$/i.test(label.replaceAll("_", " ")));
-  if (solid && color && !color.excludedEffects.includes(solid[1])) {
+  const solid = effect && solidEffect(board);
+  if (solid !== undefined && color && !color.excludedEffects.includes(solid)) {
     for (const [id, name, hue, saturation] of [["white", "Solid white", 0, 0], ["ocean", "Ocean blue", 145, 255], ["purple", "Purple", 195, 220]] as const) {
       presets.push({ id, name, group: "Lighting", description: "Use a solid color with the keyboard's supported lighting controls.", apply() {
-        lights.set(2, [solid[1]]);
+        lights.set(2, [solid]);
         lights.set(4, [hue, saturation]);
         if (brightness) lights.set(1, [Math.round(brightness.min + (brightness.max - brightness.min) * 0.7)]);
       } });

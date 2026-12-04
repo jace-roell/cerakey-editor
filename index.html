@@ -26,20 +26,18 @@
 
 <details class="developer-tools">
   <summary>Developer mode</summary>
-  <div class="row"><label>Simulated keyboard <select id="demoBoard"><option value="peak60">Peak60</option><option value="zen75">ZEN75 (sample VIA layout)</option></select></label>
+  <div class="row"><label>Simulated keyboard <select id="demoBoard"><option value="peak60">Peak60</option><option value="zen75">ZEN75</option></select></label>
   <button class="btn" id="demoStart">Load simulated keyboard</button><button class="btn" id="demoExit" hidden>Exit developer mode</button></div>
-  <p class="muted">Test edits, reads, writes, and reconnects in memory. No USB access. Reloading resets the simulated keyboards.</p>
+  <p class="muted">Try either keyboard without USB. Reloading resets its settings.</p>
 </details>
-<p id="demoBanner" class="demo-banner" role="status" hidden>Developer mode · simulated keyboard · changes stay in memory</p>
+<p id="demoBanner" class="demo-banner" role="status" hidden>Simulated keyboard · Changes last until reload</p>
 <main id="app">
   <section id="dropZone" class="drop">
-    <h1>Open your keyboard</h1>
-    <p>Open a VIA definition to edit a ZEN75 or another compatible layout. Read a Peak60 directly over USB.</p>
-    <div class="row center"><button class="btn primary big" id="startOpen">Open layout or config…</button> <button class="btn big" id="readBtn2">Read Peak60</button></div>
-    <p class="muted">You can also drop a VIA definition or a Peak60 configuration file here.<br>
-      Everything runs locally in this page. Nothing is uploaded.</p>
-    <p class="muted" id="passNote" hidden>Encrypted files need the Cerakey file passphrase, which isn't included (see the README).
-      You'll be asked for it when you open one.</p>
+    <h1>Configure your keyboard</h1>
+    <p>Connect a Peak60 or ZEN75 by USB to read its keymap and settings.</p>
+    <div class="row center"><button class="btn primary big" id="readBtn2">Read from keyboard</button><button class="btn big" id="startOpen">Open file…</button></div>
+    <p class="muted">You can also drop a saved configuration or a VIA layout here.</p>
+    <p class="muted" id="passNote" hidden>Encrypted Peak60 exports require the file passphrase.</p>
   </section>
 
   <section id="editor" hidden>
@@ -64,7 +62,7 @@
     <p class="hint">Click a key to select it. Shift/Ctrl/Command+click to select several.</p>
 
     <nav class="tabs" id="tabs">
-      <button data-tab="presets">✨ Presets</button>
+      <button data-tab="presets">Presets</button>
       <button data-tab="keymap" class="on">Keymap</button>
       <button data-tab="performance">Actuation / RT</button>
       <button data-tab="lighting">Lighting</button>

@@ -3,6 +3,7 @@ import type { KeyboardConnection } from "../hid/device";
 import { emptyKey } from "../hid/reader";
 import type { KeyboardConfig } from "../types";
 import type { Definition } from "../via/definition";
+import { zen75 } from "../via/zen75";
 import type { ViaConnection } from "../via/device";
 import type { Snapshot } from "../via/keymap";
 import { SimKeyboard } from "./peak";
@@ -60,21 +61,9 @@ export class DemoPeak implements KeyboardConnection {
   }
 }
 
-/** An illustrative 75% layout, not a replacement for a vendor's hardware definition. */
+/** Use the real layout with a separate identity for demo exports. */
 export function zenDemoDefinition(): Definition {
-  const widths = [Array(16).fill(1), [...Array(13).fill(1), 2, 1], [1.5, ...Array(12).fill(1), 1.5, 1],
-    [1.75, ...Array(11).fill(1), 2.25, 1], [2.25, ...Array(10).fill(1), 1.75, 1, 1], [1.25,1.25,1.25,6.25,1,1,1,1,1,1]];
-  const keys = widths.flatMap((row, r) => {
-    let x = 0;
-    return row.map((w, c) => { const key = { r, c, x, y: r === 0 ? 0 : r + 0.25, w, h: 1 }; x += w; return key; });
-  });
-  return { name: "ZEN75 sample", vendorId: 0xffff, productId: 0x75, rows: 6, cols: 16, keys,
-    customCodes: [], keycodeModules: ["qmk_rgb_matrix_keycodes"], lights: [
-      { id: 1, label: "Brightness", min: 0, max: 255, excludedEffects: [] },
-      { id: 2, label: "Effect", min: 0, max: 255, choices: [["Off", 0], ["Solid", 1], ["Cycle", 2]], excludedEffects: [] },
-      { id: 3, label: "Speed", min: 0, max: 255, excludedEffects: [0, 1] },
-      { id: 4, label: "Color", min: 0, max: 255, excludedEffects: [0, 2] },
-    ] };
+  return { ...zen75, vendorId: 0xffff, productId: 0x75 };
 }
 
 export class DemoVia implements ViaConnection {
@@ -89,14 +78,15 @@ export class DemoVia implements ViaConnection {
     for (const [i, key] of board.keys.entries()) layers[0][key.r * board.cols + key.c] = i === 0 ? 41 : 4 + (i - 1) % 26;
     if (board.vendorId === 0xffff && board.productId === 0x75) {
       const sample = [
-        [41,58,59,60,61,62,63,64,65,66,67,68,69,76,74,75],
+        [41,58,59,60,61,62,63,64,65,66,67,68,69,70,76,74],
         [53,30,31,32,33,34,35,36,37,38,39,45,46,42,78],
         [43,20,26,8,21,23,28,24,12,18,19,47,48,49,76],
         [57,4,22,7,9,10,11,13,14,15,51,52,40,77],
         [225,29,27,6,25,5,17,16,54,55,56,229,82,78],
         [224,227,226,44,230,0x5221,228,80,81,79],
       ];
-      for (const { r, c } of board.keys) layers[0][r * board.cols + c] = sample[r][c];
+      const codes = sample.flat();
+      board.keys.forEach(({ r, c }, index) => { layers[0][r * board.cols + c] = codes[index]; });
     } else {
       const last = board.keys.at(-1)!;
       layers[0][last.r * board.cols + last.c] = 0x5221;

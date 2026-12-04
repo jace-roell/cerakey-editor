@@ -251,12 +251,12 @@ export const PRESETS: Preset[] = [
 ];
 
 /** Colour of every real key after applying a lighting preset to a copy of cfg (for previews). */
-export function previewColours(cfg: KeyboardConfig, p: Preset): { x: number; y: number; w: number; rgb: Rgb | null }[] {
+export function previewColours(cfg: KeyboardConfig, p: Preset): { x: number; y: number; w: number; r: number; c: number; rgb: Rgb | null }[] {
   const copy = structuredClone(cfg);
   p.apply(copy);
   const area = lightArea(copy);
   return realKeys(copy).map(({ key, x, y, w }) => {
     const v = (area ? copy.v2light[area]?.customLight?.[key.row]?.[key.col] : undefined) ?? key.customLight;
-    return { x: x - w / 2, y, w, rgb: v?.isCustom ? v : null };
+    return { x: x - w / 2, y, w, r: key.row, c: key.col, rgb: v?.isCustom ? v : null };
   });
 }

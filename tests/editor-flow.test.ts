@@ -107,3 +107,51 @@ it("uses the shared editor for both simulated boards, supports auto-write and un
   expect(el<HTMLButtonElement>("writeBtn").disabled).toBe(true);
   vi.restoreAllMocks();
 });
+
+it("connects a recognized wired ZEN75 through the shared picker without a layout file", async () => {
+  vi.resetModules();
+  document.documentElement.innerHTML = readFileSync(resolve(__dirname, "../index.html"), "utf8");
+  installDialogs();
+  localStorage.clear();
+  const { DemoVia } = await import("../src/dev/keyboards");
+  const { zen75 } = await import("../src/via/zen75");
+  const port = new DemoVia(zen75);
+  const reports = new EventTarget();
+  const keyboard = Object.assign(reports, {
+    vendorId: 0x36b0,
+    productId: 0x3118,
+    collections: [{ usagePage: 0xff60, usage: 0x61 }],
+    opened: false,
+    async open() { this.opened = true; },
+    async close() { this.opened = false; },
+    async sendReport(_reportId: number, bytes: Uint8Array) {
+      const reply = await port.exchange([...bytes]);
+      const report = Object.assign(new Event("inputreport"), { reportId: 0, data: new DataView(reply.buffer) });
+      reports.dispatchEvent(report);
+    },
+  });
+  const requestDevice = vi.fn(async () => [keyboard]);
+  const hid = Object.assign(new EventTarget(), { getDevices: async () => [], requestDevice });
+  Object.defineProperty(navigator, "hid", { configurable: true, value: hid });
+  await import("../src/main");
+  // Startup checks existing permissions before the first explicit connection.
+  await new Promise(resolve => setTimeout(resolve, 0));
+  el("connectBtn").click();
+  await waitRead();
+  expect(requestDevice).toHaveBeenCalledTimes(1);
+  expect(requestDevice).toHaveBeenCalledWith({ filters: expect.arrayContaining([
+    { vendorId: 0x36b0, productId: 0x3118, usagePage: 0xff60, usage: 0x61 },
+    { vendorId: 7334, productId: 20481, usagePage: 0xffb0, usage: 1 },
+  ]) });
+  expect(document.querySelectorAll("#keyboard .key")).toHaveLength(84);
+  expect(document.querySelector('#keyboard [data-index="85"] .lbl')).not.toBeNull();
+  expect(el("demoBanner").hidden).toBe(true);
+  click('#tabs [data-tab="presets"]');
+  const ocean = document.querySelector('[data-preset="ocean"]')!.closest(".preset")!;
+  expect(ocean.querySelectorAll(".mini-kb i")).toHaveLength(84);
+  click('[data-preset="ocean"]');
+  expect(port.lights.get(1)).toEqual([64]);
+  click('#tabs [data-tab="lighting"]');
+  expect(document.querySelectorAll("#keyboard .swatch")).toHaveLength(84);
+  Reflect.deleteProperty(navigator, "hid");
+});

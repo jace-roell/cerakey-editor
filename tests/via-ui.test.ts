@@ -224,7 +224,9 @@ it("validates raw JSON atomically, writes its changes, and preserves hardware id
   expect(button("editorStatus").textContent).toContain("lighting");
   expect(editor.map!.draft.layers[0][0]).toBe(41);
   const holes = structuredClone(original);
-  holes.layers[0][95] = 5;
+  const occupied = new Set(port.board.keys.map(k => k.r * port.board.cols + k.c));
+  const hole = holes.layers[0].findIndex((_: number, i: number) => !occupied.has(i));
+  holes.layers[0][hole] = 5;
   raw.value = JSON.stringify(holes);
   button("viaRawApply").click();
   expect(button("editorStatus").textContent).toContain("unused matrix");

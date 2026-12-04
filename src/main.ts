@@ -1,14 +1,16 @@
 // Shared keyboard editor shell; device-specific editors supply supported settings.
 import "./style.css";
 import { parseDefinition, record } from "./via/definition";
+import { ViaDevice, matchesVia, viaFilter } from "./via/device";
+import { zen75 } from "./via/zen75";
 import { ViaEditor } from "./via/editor";
-import { boardStyle, keyStyle } from "./layout";
+import { boardStyle, keyboardPreview, keyStyle } from "./layout";
 import {
   ADV_TYPES, EMPTY_ADV, FN1, LAYOUT, LIGHT_MODES, MACRO_BASE, MACRO_MODES, MOD_BITS,
   activeOs, advType, bindOf, defaultOf, describe, id, isRT, keyColor, label, lightArea, macroFix, mirrorSpaceLeds, slot,
 } from "./config";
 import { ENV_PASSPHRASE, MissingPassphraseError, decryptText, encryptConfig, isConfig, isEncryptedFile } from "./crypto";
-import { KeyboardDevice, hex, hidSupported, type KeyboardConnection } from "./hid/device";
+import { HID_FILTERS, KeyboardDevice, hex, hidSupported, matchesPeak, type KeyboardConnection } from "./hid/device";
 import { identityOf, readConfig } from "./hid/reader";
 import { buildWritePlan, runPlan, summarize, type Section, type Step } from "./hid/writer";
 import { KEY_GROUPS } from "./keycodes";
@@ -272,7 +274,7 @@ function renderKeyboard(): void {
     if (tab === "performance") {
       const pf = key.performance;
       sub = isRT(pf) ? `RT ${fmt(pf.rtPress)}/${fmt(pf.rtRelease)}` : `${fmt(pf.normalPress)}mm`;
-    } else if (trans) sub = "▽ trans";
+    } else if (trans) sub = "Transparent";
     const cls = ["key", selected.has(id(p.r, p.c)) && "sel", code !== def && "changed", trans && "trans"].filter(Boolean).join(" ");
     const col = tab === "lighting" ? keyColor(C(), key, p.r, p.c) : null;
     const adv = advType(key);
@@ -304,8 +306,11 @@ const GROUP_NOTES: Record<PresetGroup, string> = {
   Keymap: "Applies to the Windows and Mac keymaps.",
 };
 function miniKeyboard(p: (typeof PRESETS)[number]): string {
-  return `<div class="mini-kb">${previewColours(C(), p).map(k =>
-    `<i style="left:${(k.x / 15) * 100}%;top:${(k.y / 5) * 100 + 2}%;width:calc(${(k.w / 15) * 100}% - 2px);height:17%;${k.rgb ? `background:rgb(${k.rgb.R},${k.rgb.G},${k.rgb.B})` : ""}"></i>`).join("")}</div>`;
+  const colors = new Map(previewColours(C(), p).map(k => [id(k.r, k.c), k.rgb]));
+  return keyboardPreview(LAYOUT, key => {
+    const rgb = colors.get(id(key.r, key.c));
+    return rgb ? `rgb(${rgb.R} ${rgb.G} ${rgb.B})` : undefined;
+  });
 }
 function presetPanel(): string {
   const groups: PresetGroup[] = ["Actuation", "Lighting", "Keymap"];
@@ -479,10 +484,10 @@ function macroPanel(): string {
     .map(v => `<option value="${v}" ${v === c ? "selected" : ""}>${esc(label(v))}</option>`).join("");
   const rows = (m.data || []).map((a, i) => `<tr data-i="${i}">
     <td class="muted">${i + 1}</td>
-    <td><select data-ma="status"><option value="1" ${a.status === 1 ? "selected" : ""}>▼ Down</option><option value="0" ${a.status !== 1 ? "selected" : ""}>▲ Up</option></select></td>
+    <td><select data-ma="status"><option value="1" ${a.status === 1 ? "selected" : ""}>Down</option><option value="0" ${a.status !== 1 ? "selected" : ""}>Up</option></select></td>
     <td><select data-ma="keyCode">${keyOpts(a.keyCode)}</select></td>
     <td><input type="number" min="0" max="32767" data-ma="delay" value="${a.delay}"> ms</td>
-    <td><button class="btn small" data-act="mUp">↑</button> <button class="btn small" data-act="mDown">↓</button> <button class="btn small danger" data-act="mDel">✕</button></td></tr>`).join("");
+    <td><button class="btn small" data-act="mUp">Up</button> <button class="btn small" data-act="mDown">Down</button> <button class="btn small danger" data-act="mDel">Remove</button></td></tr>`).join("");
   return `<div class="cols"><div class="card"><h3>Macros</h3><div class="macro-list">
     ${list.map((x, i) => `<button data-macro="${i}" class="${i === curMacro ? "on" : ""}"><span>${esc(x.name)}</span><span class="badge">${(x.data || []).length} actions</span></button>`).join("")}
     </div><p class="note">To trigger a macro, bind a key to <b>M${m.macroId}</b> (Keymap tab → Macro group).</p></div>
@@ -686,7 +691,7 @@ function updateDeviceUi(): void {
   refreshAutoStatus();
 }
 
-async function connect(prompt: boolean): Promise<void> {
+async function connect(prompt: boolean, forRead = false): Promise<void> {
   if (opening || connecting || via) return;
   connecting = true;
   try {
@@ -694,19 +699,34 @@ async function connect(prompt: boolean): Promise<void> {
       demoPeak ??= new DemoPeak();
       await demoPeak.open();
       device = demoPeak;
-    } else device = await KeyboardDevice.connect(prompt);
+    } else {
+      // Call the chooser directly from the click so WebHID has user activation.
+      const devices = prompt
+        ? await navigator.hid.requestDevice({ filters: [...HID_FILTERS, viaFilter(zen75)] })
+        : await navigator.hid.getDevices();
+      const picked = devices.find(d => matchesVia(d, zen75) || matchesPeak(d));
+      if (picked && matchesVia(picked, zen75)) {
+        if (hasUnwrittenChanges() && !confirm("Discard unwritten changes and switch to ZEN75?")) return;
+        await resetEditor();
+        via = new ViaEditor(zen75, download);
+        await via.readKeyboard(new ViaDevice(picked));
+        return;
+      }
+      if (picked) device = await KeyboardDevice.open(picked);
+    }
     if (device) {
       const info = await device.info().catch(() => null);
       toast(info ? `Connected: ${device.name}, firmware ${info.appVersion}, protocol ${info.protocol}` : `Connected: ${device.name}`, "ok");
       updateDeviceUi();
-      void autoWriteNow();
+      if (!forRead) void autoWriteNow();
     } else if (prompt) toast("No keyboard selected");
   } catch (e) {
     if ((e as DOMException)?.name !== "NotFoundError") toast((e as Error).message, "err");
     device = null;
+  } finally {
+    connecting = false;
+    updateDeviceUi();
   }
-  connecting = false;
-  updateDeviceUi();
 }
 async function disconnect(): Promise<void> {
   await device?.close().catch(() => undefined);
@@ -719,7 +739,7 @@ let reading = false;
 async function readFromKeyboard(): Promise<void> {
   if (via) return;
   if (reading || writing || autoBusy || opening || connecting) return toast("The keyboard is busy; try again in a moment", "err");
-  if (!device) await connect(true);
+  if (!device) await connect(true, true);
   if (!device) return;
   if (hasUnwrittenChanges() && !confirm("Reading from the keyboard replaces the open config, including edits you haven't written. Continue?")) return;
   const dlg = $<HTMLDialogElement>("#readDlg");
@@ -796,7 +816,7 @@ async function autoWriteNow(): Promise<void> {
   autoBusy = false;
   if (!res.failed.length && !res.aborted) {
     baseline = snapshot;
-    setAutoStatus(`Saved ✓ ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`, "ok",
+    setAutoStatus(`Saved ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`, "ok",
       `${res.sent} packet${res.sent > 1 ? "s" : ""} written`);
   } else {
     const first = res.failed[0];

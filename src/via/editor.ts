@@ -1,8 +1,8 @@
 import { bindings, groups, type Binding, type Group } from "./bindings";
 import { colorHex, hueSaturation } from "./color";
-import { viaPresets } from "./presets";
+import { lightingPreview, viaPresets } from "./presets";
 import { decodeMacro, macrosEqual, macroKeycode, readMacros, replaceMacro, splitMacros, writeMacros, type MacroAction, type MacroBuffer } from "./macros";
-import { boardStyle, keyStyle } from "../layout";
+import { boardStyle, keyboardPreview, keyStyle } from "../layout";
 import type { Definition, LightControl } from "./definition";
 import { ViaDevice, type ViaConnection } from "./device";
 import { Keymap, readKeymap, readControl, validateSnapshot, writeLight, type Snapshot } from "./keymap";
@@ -264,7 +264,7 @@ export class ViaEditor {
       }
     }, "Connecting…");
   }
-  async readKeyboard() {
+  async readKeyboard(initialDevice?: ViaConnection) {
     await this.run(async () => {
       const dlg = element<HTMLDialogElement>("readDlg");
       element("readDescription").textContent = "Reading keymaps, macros, and supported lighting settings. Keep the keyboard connected.";
@@ -273,11 +273,12 @@ export class ViaEditor {
       element("readProgress").querySelector<HTMLElement>(".ptext")!.textContent = "Reading keymaps and lighting…";
       element("readProgress").querySelector<HTMLElement>(".bar")!.style.width = "0%";
       dlg.showModal();
-      try { await this.read(); } finally { dlg.close(); }
+      try { await this.read(initialDevice); } finally { dlg.close(); }
     }, "Reading keyboard…");
   }
-  private async read() {
-    let port = this.device;
+  private async read(initialDevice?: ViaConnection) {
+    let port = initialDevice ?? this.device;
+    if (initialDevice) await initialDevice.open();
     if (!port && this.previous && (this.simulated || (this.previous.hid && (await navigator.hid.getDevices()).includes(this.previous.hid)))) {
       await this.previous.open();
       port = this.previous;
@@ -447,7 +448,7 @@ export class ViaEditor {
     status.hidden = !this.auto;
     status.className = "auto-status " + (this.autoError ? "err" : "");
     status.textContent = this.autoError || (this.busy ? "Keyboard busy…" : !connected ? "Waiting for keyboard" : !this.map?.ready ? "Read keyboard to continue" : this.dirty ? "Changes pending…" : "In sync");
-    const tabs = [["presets", "✨ Presets"], ["keymap", "Keymap"], ...(this.board.lights.length ? [["lighting", "Lighting"]] : []),
+    const tabs = [["presets", "Presets"], ["keymap", "Keymap"], ...(this.board.lights.length ? [["lighting", "Lighting"]] : []),
       ...(this.macros ? [["macros", "Macros"]] : []), ["raw", "Raw JSON"]];
     if (!tabs.some(([id]) => id === this.tab)) this.tab = "keymap";
     element("tabs").innerHTML = tabs.map(([id, name]) => `<button data-tab="${id}" class="${this.tab === id ? "on" : ""}">${name}</button>`).join("");
@@ -483,12 +484,14 @@ export class ViaEditor {
     const grid = document.createElement("div");
     grid.className = "kb-inner";
     grid.style.cssText = boardStyle(this.board.keys);
+    const light = this.tab === "lighting" ? lightingPreview(this.board, this.lights) : undefined;
     for (const key of this.board.keys) {
       const i = key.r * this.board.cols + key.c;
       const addr = key.r + "," + key.c;
       const code = map?.draft.layers[this.layer][i];
       const btn = document.createElement("button");
       btn.className = "key";
+      btn.type = "button";
       btn.style.cssText = keyStyle(key);
       btn.dataset.index = String(i);
       btn.dataset.tone = key.color === "#aaaaaa" ? "modifier" : key.color === "#777777" ? "accent" : "";
@@ -499,9 +502,16 @@ export class ViaEditor {
       label.className = "lbl";
       label.textContent = code === undefined ? addr : options.get(code)?.label ?? hex(code);
       btn.append(label);
+      if (label.textContent.length > 7) label.classList.add("long");
       if (code !== undefined) {
         const sub = document.createElement("span");
         sub.className = "sub"; sub.textContent = addr; btn.append(sub);
+      }
+      if (light) {
+        const swatch = document.createElement("span");
+        swatch.className = "swatch";
+        swatch.style.background = light;
+        btn.append(swatch);
       }
       btn.title = code === undefined ? addr : (options.get(code)?.description ?? "Keycode") + " · " + addr + " · " + hex(code);
       grid.append(btn);
@@ -510,7 +520,7 @@ export class ViaEditor {
     const first = [...this.selection][0];
     element("selCount").textContent = this.selection.size === 1
       ? `Selected key ${Math.floor(first / this.board.cols)},${first % this.board.cols}`
-      : this.selection.size + " selected";
+      : this.selection.size ? this.selection.size + " selected" : "";
     element<HTMLButtonElement>("selNone").disabled = !this.selection.size;
     this.renderToolbar();
     element("viaBinding").hidden = !map || this.tab !== "keymap";
@@ -563,7 +573,11 @@ export class ViaEditor {
       const effect = this.lights.get(2)?.[0];
       if (!values || (control.excludedEffects.length && (effect === undefined || control.excludedEffects.includes(effect)))) continue;
       const row = document.createElement("label");
-      row.textContent = control.label;
+      const label = document.createElement("span");
+      label.textContent = control.label;
+      row.append(label);
+      const field = document.createElement("span");
+      field.className = "lighting-value";
       const id = "viaLight" + control.id;
       let input: HTMLSelectElement | HTMLInputElement;
       if (control.choices) {
@@ -586,7 +600,7 @@ export class ViaEditor {
           output.htmlFor.add(id);
           output.textContent = input.value;
           input.oninput = () => { output.textContent = input.value; };
-          row.append(output);
+          field.append(output);
         }
       }
       input.id = id;
@@ -602,7 +616,8 @@ export class ViaEditor {
         this.scheduleAutoWrite();
         document.getElementById(id)?.focus({ preventScroll: true });
       };
-      row.append(input);
+      field.append(input);
+      row.append(field);
       list.append(row);
     }
   }
@@ -615,12 +630,14 @@ export class ViaEditor {
     const presets = viaPresets(this.board, this.map.draft, this.lights, this.layer);
     const note = document.createElement("p");
     note.className = "note";
-    note.textContent = `Keymap presets apply to layer ${this.layer}. Select another layer above to edit it. Every preset can be undone. Lighting presets appear when the supported controls are loaded.`;
+    note.textContent = `Keymap presets affect layer ${this.layer}. Select a layer above to change where they apply.`;
     area.append(note);
     if (!presets.length) { area.append("No presets match the current bindings and available lighting controls."); return; }
     for (const group of ["Keymap", "Lighting"]) {
       const items = presets.filter(p => p.group === group);
       if (!items.length) continue;
+      const section = document.createElement("div");
+      section.className = "preset-group";
       const heading = document.createElement("h3");
       heading.textContent = group;
       const grid = document.createElement("div");
@@ -632,9 +649,17 @@ export class ViaEditor {
         const description = document.createElement("p"); description.textContent = preset.description;
         const button = document.createElement("button");
         button.className = "btn small primary"; button.textContent = "Apply"; button.dataset.preset = preset.id; button.disabled = this.busy;
-        card.append(name, description, button); grid.append(card);
+        if (preset.group === "Lighting") {
+          const previewLights = copyLights(this.lights);
+          viaPresets(this.board, this.map.draft, previewLights, this.layer).find(p => p.id === preset.id)?.apply();
+          const color = lightingPreview(this.board, previewLights, true);
+          card.innerHTML = keyboardPreview(this.board.keys, () => color);
+        }
+        card.append(name, description, button);
+        grid.append(card);
       }
-      area.append(heading, grid);
+      section.append(heading, grid);
+      area.append(section);
     }
   }
   private renderRaw() {
@@ -707,10 +732,10 @@ export class ViaEditor {
     const rows = actions.map((action, i) => `<tr><td>${escape(action.type)}</td><td>${action.type === "text"
       ? `<textarea aria-label="Text action ${i + 1}" data-action-index="${i}">${escape(action.value)}</textarea>`
       : action.type === "delay" ? `<label><input aria-label="Delay action ${i + 1}" type="number" min="0" max="9999" value="${action.value}" data-action-index="${i}"> ms</label>`
-      : `<select aria-label="Key action ${i + 1}" data-action-index="${i}">${keyOptions(action.value)}</select>`}</td><td>
+      : `<select aria-label="Key action ${i + 1}" data-action-index="${i}">${keyOptions(action.value)}</select>`}</td><td><div class="table-actions">
       <button class="btn small" data-move="${i}" data-direction="-1" aria-label="Move action ${i + 1} up">Up</button>
       <button class="btn small" data-move="${i}" data-direction="1" aria-label="Move action ${i + 1} down">Down</button>
-      <button class="btn small" data-remove="${i}" aria-label="Remove action ${i + 1}">Remove</button></td></tr>`).join("");
+      <button class="btn small" data-remove="${i}" aria-label="Remove action ${i + 1}">Remove</button></div></td></tr>`).join("");
     let used = this.macros.size;
     try { used = Math.min(this.macros.size, splitMacros(this.macros).reduce((n, slot) => n + slot.length + 1, 1)); } catch { /* interrupted buffer remains available in Raw JSON */ }
     area.innerHTML = `<fieldset ${this.busy ? "disabled" : ""} class="via-macro-form"><legend>Macros</legend><div class="cols"><div class="card"><div class="macro-list">
@@ -718,8 +743,8 @@ export class ViaEditor {
       <div class="card"><h3>M${this.curMacro}</h3><p class="note">${used} / ${this.macros.size} bytes shared across ${this.macros.count} macro slots. Plays once when its key is pressed.</p>
       ${this.macros.data.at(-1) || this.baseMacros?.data.at(-1) ? `<p class="warnbox">An interrupted write paused macro playback. Write macros successfully to resume.</p>` : ""}
       ${this.macroMessage ? `<p class="note">${escape(this.macroMessage)}</p>` : ""}
-      ${error ? `<p class="warnbox">${escape(error)}</p>` : `<table class="grid"><tr><th>Action</th><th>Value</th><th>Order</th></tr>${rows || `<tr><td colspan="3">No actions yet.</td></tr>`}</table>
-      <label>Text to append<textarea id="viaMacroText" aria-label="Text to append"></textarea></label>
+      ${error ? `<p class="warnbox">${escape(error)}</p>` : `<div class="table-scroll"><table class="grid"><tr><th>Action</th><th>Value</th><th>Order</th></tr>${rows || `<tr><td colspan="3">No actions yet.</td></tr>`}</table></div>
+      <label class="macro-text-label">Text to append<textarea id="viaMacroText" aria-label="Text to append"></textarea></label>
       <button class="btn small" data-macro-action="text">Append text</button>
       <div class="row"><label>Key <select id="viaMacroKey">${keyOptions(4)}</select></label>
       <button class="btn small" data-macro-action="tap">Add tap</button><button class="btn small" data-macro-action="down">Add key down</button><button class="btn small" data-macro-action="up">Add key up</button></div>

@@ -1,8 +1,22 @@
 # Cerakey Keyboard Editor
 
-Use the editor to change Peak60 settings or assign keys on a wired ZEN75. The editor runs locally in your browser.
+Use the editor to change Peak60 settings or assign keys on a wired ZEN75. The editor runs locally on your Mac or in your browser.
 
-## Run the editor
+## Install the macOS app
+
+Use Node.js 22.12 or later. From the project directory, run these commands. The first build downloads the desktop runtime.
+
+```sh
+npm install
+npm run desktop:install
+```
+
+Open **Cerakey Keyboard Editor** from **Applications**. The installed app includes the editor and runs offline. Quit the app before you install an update.
+
+To build and open the app from the project directory, run `npm run desktop`. To build a copy in `dist-desktop/`, run `npm run desktop:build`.
+Before you connect a keyboard, close any other app or browser tab that uses it.
+
+## Run the browser version
 
 ```sh
 npm install
@@ -97,12 +111,12 @@ If a write fails, click the status button to retry. Press Ctrl+Z to undo an edit
 ### Open or export an encrypted file
 
 Cerakey uses a fixed passphrase for encrypted Peak60 files. Supply the passphrase when the editor prompts you.
-The editor stores the passphrase in this browser. Use **Raw JSON** to change or clear the stored value.
+The editor stores the passphrase in the desktop app or browser where you enter it. Use **Raw JSON** to change or clear the stored value.
 USB access and plain JSON files work without a passphrase. Use **Export decrypted** to save a plain JSON file.
 
 For local development, copy `.env.example` to `.env`. Set `VITE_CERAKEY_PASSPHRASE` in `.env`, then restart the development server.
 A passphrase saved in the browser takes precedence. Before building a site for others, clear the build-time value.
-Vite includes that value in the published JavaScript.
+Vite includes that value in the published JavaScript. Desktop builds always prompt for a passphrase when one is required and none is saved.
 
 For Peak60 file fields and USB commands, see the [format reference](FORMAT.md).
 

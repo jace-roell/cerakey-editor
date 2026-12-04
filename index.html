@@ -76,6 +76,18 @@
 
 </main>
 
+<dialog id="passDlg" class="dlg" aria-labelledby="passTitle">
+  <form method="dialog">
+    <h2 id="passTitle">Cerakey file passphrase</h2>
+    <p id="passReason"></p>
+    <label>Passphrase <input name="passphrase" type="password" autocomplete="off" autofocus></label>
+    <div class="row dlg-actions">
+      <button class="btn primary" value="continue">Continue</button>
+      <button class="btn" value="cancel">Cancel</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="writeDlg" class="dlg">
   <form method="dialog" id="writeForm">
     <h2>Write to keyboard</h2>

@@ -2,34 +2,7 @@
 import { KEYCODES } from "./keycodes";
 import type { AdvancedKeys, KeyConfig, KeyboardConfig, KeySlot, KeycodeValue, LayerKey, OsKey, Performance, Rgb } from "./types";
 
-export interface LayoutKey {
-  r: number;
-  c: number;
-  x: number;
-  y: number;
-  w: number;
-}
-
-/** Peak60 61-key ANSI: matrix row/col -> position in key units. Row 0 and cols 14-20 are unused. */
-export const LAYOUT: LayoutKey[] = (() => {
-  const rows: [number, [number, number][]][] = [
-    [1, [[0, 1], [1, 1], [2, 1], [3, 1], [4, 1], [5, 1], [6, 1], [7, 1], [8, 1], [9, 1], [10, 1], [11, 1], [12, 1], [13, 2]]],
-    [2, [[0, 1.5], [1, 1], [2, 1], [3, 1], [4, 1], [5, 1], [6, 1], [7, 1], [8, 1], [9, 1], [10, 1], [11, 1], [12, 1], [13, 1.5]]],
-    [3, [[0, 1.75], [1, 1], [2, 1], [3, 1], [4, 1], [5, 1], [6, 1], [7, 1], [8, 1], [9, 1], [10, 1], [11, 1], [13, 2.25]]],
-    [4, [[0, 2.25], [2, 1], [3, 1], [4, 1], [5, 1], [6, 1], [7, 1], [8, 1], [9, 1], [10, 1], [11, 1], [13, 2.75]]],
-    [5, [[0, 1.25], [1, 1.25], [2, 1.25], [6, 6.25], [10, 1.25], [11, 1.25], [12, 1.25], [13, 1.25]]],
-  ];
-  const out: LayoutKey[] = [];
-  rows.forEach(([r, keys], y) => {
-    let x = 0;
-    for (const [c, w] of keys) {
-      out.push({ r, c, x, y, w });
-      x += w;
-    }
-  });
-  return out;
-})();
-
+export { peak60Layout as LAYOUT, type LayoutKey } from "./layout";
 export const ADV_TYPES: Record<number, string> = { 1: "DKS", 2: "MPT", 3: "MT", 4: "TGL", 5: "END", 6: "SOCD", 7: "RS" };
 export const EMPTY_ADV: AdvancedKeys = {
   advancedType: "", value: 0, dks: null, mpt: null, mt: null, tgl: null, end: null, socd: null, macro: null,

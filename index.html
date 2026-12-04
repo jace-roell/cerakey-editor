@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Peak60 Config Editor</title>
+<title>Cerakey Keyboard Editor</title>
 </head>
 <body>
 <header class="topbar">
-  <div class="brand">Peak60 <span>Config Editor</span></div>
+  <div class="brand">Cerakey <span>Keyboard Editor</span></div>
   <div class="file-actions">
     <button class="btn primary" id="readBtn" title="Load the configuration that's on the keyboard right now">Read from keyboard</button>
-    <label class="btn">Open file…<input id="fileInput" type="file" accept=".json,application/json" hidden></label>
+    <button class="btn" id="openFile">Open file…</button><input id="fileInput" type="file" accept=".json,application/json" hidden>
     <button class="btn" id="exportBtn" disabled>Export (encrypted)</button>
     <button class="btn ghost" id="exportPlainBtn" disabled title="Decrypted JSON for inspection / diffing. The official editor will not import this.">Export decrypted</button>
     <button class="btn ghost" id="undoBtn" disabled title="Ctrl+Z">Undo</button>
@@ -26,10 +26,10 @@
 
 <main id="app">
   <section id="dropZone" class="drop">
-    <h1>Plug in your Peak60</h1>
-    <p>Read the settings straight off the keyboard, edit them, and write them back. No export needed.</p>
-    <div class="row center"><button class="btn primary big" id="readBtn2">Read from keyboard</button></div>
-    <p class="muted">Or drop a <code>keyboard_config.json</code> from lab.cerakey.com here to edit a saved file.<br>
+    <h1>Open your keyboard</h1>
+    <p>Open a VIA definition to edit a ZEN75 or another compatible layout. Read a Peak60 directly over USB.</p>
+    <div class="row center"><button class="btn primary big" id="startOpen">Open layout or config…</button> <button class="btn big" id="readBtn2">Read Peak60</button></div>
+    <p class="muted">You can also drop a VIA definition or a Peak60 configuration file here.<br>
       Everything runs locally in this page. Nothing is uploaded.</p>
     <p class="muted" id="passNote" hidden>Encrypted files need the Cerakey file passphrase, which isn't included (see the README).
       You'll be asked for it when you open one.</p>
@@ -65,6 +65,31 @@
       <button data-tab="raw">Raw JSON</button>
     </nav>
     <div id="panel" class="panel"></div>
+  </section>
+  <section id="viaEditor" hidden aria-label="VIA keyboard editor">
+    <h1 id="viaName"></h1>
+    <p class="muted" id="viaInfo"></p>
+    <div class="toolbar">
+      <button class="btn primary" id="viaRead">Connect and read</button>
+      <button class="btn" id="viaDisconnect" hidden>Disconnect</button>
+      <button class="btn" id="viaExport">Export keymap</button>
+      <button class="btn" id="viaWrite">Write changes</button>
+    </div>
+    <p role="status" id="viaStatus"></p>
+    <div id="viaLayerField" class="via-layers" hidden><span>Layer</span><div id="viaLayers" role="group" aria-label="Keymap layer"></div></div>
+    <div class="keyboard" id="viaBoard"></div>
+    <div class="toolbar via-selection">
+      <span id="viaSelection"></span>
+      <button class="btn small" id="viaAll">Select all</button>
+      <button class="btn small" id="viaClear">Clear selection</button>
+    </div>
+    <fieldset id="viaBinding">
+      <legend>Key binding</legend>
+      <label>Key <select id="viaPicker"></select></label>
+      <label>16-bit keycode <input id="viaCode" type="text" size="8" placeholder="0x0004"></label>
+      <button class="btn" id="viaAssign">Stage binding</button>
+    </fieldset>
+    <fieldset id="viaLighting" hidden><legend>Lighting</legend><div id="viaLights"></div></fieldset>
   </section>
 </main>
 

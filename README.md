@@ -1,7 +1,22 @@
-# Peak60 Config Editor
+# Cerakey Keyboard Editor
 
-An editor for Cerakey Peak60 (HE60) `keyboard_config.json` files, written in TypeScript. It
-can export a file for lab.cerakey.com, or write the config straight to the keyboard over WebHID.
+Edit a Peak60 configuration or open a VIA keyboard definition to remap a wired ZEN75. The editor runs locally in your browser.
+
+## ZEN75 and custom VIA layouts
+
+1. Click **Open layout or config…**. Open the keyboard definition from Cerakey, such as `ZEN75.json`. The preview shows the physical keys and their matrix addresses.
+2. Connect the keyboard by USB. Click **Connect and read** in Chrome or Edge. Select the matching device. The editor reads its bindings and available layers.
+3. Click a numbered **Layer** button above the keyboard. Click a key. Hold Shift, Ctrl, or Command while clicking to select additional keys.
+4. Choose a binding or enter a 16-bit keycode. Click **Stage binding**. Review the number of changes, then click **Write changes**. The first write downloads a keymap backup. Each write checks the binding against the device.
+5. To restore a backup, open its matching definition first. Use **Open file…** to load the backup. Click **Write changes** to apply it. **Export keymap** includes staged edits. The editor uses its own numeric backup format.
+
+The offline preview supports rectangular keys in single-layout VIA definitions. It reads key sizes, offsets, colors, and matrix addresses. Hardware access supports VIA protocols 11 and 12. The ZEN75 definition also provides brightness, effect, effect speed, and color controls. Each **Apply** button writes and verifies one control. Lighting settings are separate from keymap backups.
+
+If a write fails or USB disconnects, keep the editor open. Click **Connect and read** or **Read keyboard again**. The editor compares pending edits with the device before enabling another write.
+
+## Peak60
+
+Open a `keyboard_config.json` export from lab.cerakey.com or click **Read Peak60**. The following instructions describe the Peak60 file format and features.
 
 > [!WARNING]
 > **This is not an official Cerakey product.** It isn't made, endorsed or supported by Cerakey.
@@ -87,7 +102,7 @@ npm test           # packet builders vs. the official site's code, read/write ro
 npm run typecheck
 ```
 
-Most tests use your own decrypted export as a fixture. They look for
+Many Peak60 tests use your own decrypted export as a fixture. They look for
 `keyboard_config (5).decrypted.json` in the project folder, or the path in `CERAKEY_FIXTURE`.
 Without one, those tests are skipped. The tests never need the real passphrase.
 
@@ -95,6 +110,10 @@ Without one, those tests are skipped. The tests never need the real passphrase.
 CERAKEY_FIXTURE="/path/to/keyboard_config.decrypted.json" npm test
 ```
 
+To test the vendor ZEN75 geometry, set `CERAKEY_VIA_DEFINITION` to the path of the original definition when running `npm test`. VIA simulator and UI tests run without hardware.
+
+- `src/via/`: VIA definitions, keymap backups, WebHID commands, lighting, and the layer editor
+- `src/layout.ts`: physical key geometry and display dimensions
 - `src/hid/protocol.ts`: 64-byte command builders and the command allowlist
 - `src/hid/device.ts`: WebHID transport (send, wait for reply, retry)
 - `src/hid/writer.ts`: builds the ordered write plan from a config (with an optional diff baseline)

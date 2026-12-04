@@ -17,6 +17,7 @@ export interface Definition {
   cols: number;
   keys: LayoutKey[];
   customCodes: string[];
+  keycodeModules: string[];
   lights: LightControl[];
 }
 
@@ -121,5 +122,6 @@ export function parseDefinition(value: unknown): Definition {
   if (!Array.isArray(custom) || custom.length > 32 || !custom.every(k => record(k) && typeof k.name === "string"))
     throw Error("Invalid customKeycodes.");
   return { name: value.name, vendorId: usbId(value.vendorId), productId: usbId(value.productId),
+    keycodeModules: Array.isArray(value.keycodes) ? value.keycodes.filter((code): code is string => typeof code === "string") : [],
     rows, cols, keys, customCodes: custom.map(k => k.name), lights: readLights(value.menus) };
 }

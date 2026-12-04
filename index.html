@@ -83,13 +83,24 @@
       <button class="btn small" id="viaAll">Select all</button>
       <button class="btn small" id="viaClear">Clear selection</button>
     </div>
-    <fieldset id="viaBinding">
-      <legend>Key binding</legend>
-      <label>Key <select id="viaPicker"></select></label>
-      <label>16-bit keycode <input id="viaCode" type="text" size="8" placeholder="0x0004"></label>
-      <button class="btn" id="viaAssign">Stage binding</button>
+    <div id="viaTools" class="tabs" role="group" aria-label="Editor tools">
+      <button id="viaMappings" type="button">Key mapping</button>
+      <button id="viaSettings" type="button">Lighting settings</button>
+    </div>
+    <section id="viaBinding" aria-label="Key mapping">
+      <div class="binding-browser">
+        <div id="viaGroups" role="group" aria-label="Binding categories"></div>
+        <div id="viaChoices" role="group" aria-label="Available bindings"></div>
+      </div>
+      <details><summary>Enter a keycode</summary>
+        <label>16-bit keycode <input id="viaCode" type="text" size="8" placeholder="0x0004"></label>
+        <button class="btn" id="viaAssign">Stage binding</button>
+      </details>
+    </section>
+    <fieldset id="viaLighting" hidden><legend>Per-key RGB</legend>
+      <div id="viaLights"></div>
+      <p class="muted">Lighting changes apply directly to the keyboard.</p>
     </fieldset>
-    <fieldset id="viaLighting" hidden><legend>Lighting</legend><div id="viaLights"></div></fieldset>
   </section>
 </main>
 

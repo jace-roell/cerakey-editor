@@ -7,3 +7,9 @@ dist/
 
 # Copied from lab.cerakey.com (Cerakey code); local test oracle only, never published
 tests/official-reference.ts
+
+# Local keyboard settings and keymap backups
+*-keymap.json
+*-before-write.json
+*.layout.json
+keyboard_config*.json

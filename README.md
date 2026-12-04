@@ -1,127 +1,86 @@
 # Cerakey Keyboard Editor
 
-Edit a Peak60 configuration or open a VIA keyboard definition to remap a wired ZEN75. The editor runs locally in your browser.
+Use the editor to change Peak60 settings or assign keys on a wired ZEN75. The editor runs locally in your browser.
 
-## ZEN75 and custom VIA layouts
-
-1. Click **Open layout or config…**. Open the keyboard definition from Cerakey, such as `ZEN75.json`. The preview shows the physical keys and their matrix addresses.
-2. Connect the keyboard by USB. Click **Connect and read** in Chrome or Edge. Select the matching device. The editor reads its bindings and available layers.
-3. Click a numbered **Layer** button above the keyboard. Click a key. Hold Shift, Ctrl, or Command while clicking to select additional keys.
-4. Choose a binding or enter a 16-bit keycode. Click **Stage binding**. Review the number of changes, then click **Write changes**. The first write downloads a keymap backup. Each write checks the binding against the device.
-5. To restore a backup, open its matching definition first. Use **Open file…** to load the backup. Click **Write changes** to apply it. **Export keymap** includes staged edits. The editor uses its own numeric backup format.
-
-The offline preview supports rectangular keys in single-layout VIA definitions. It reads key sizes, offsets, colors, and matrix addresses. Hardware access supports VIA protocols 11 and 12. The ZEN75 definition also provides brightness, effect, effect speed, and color controls. Each **Apply** button writes and verifies one control. Lighting settings are separate from keymap backups.
-
-If a write fails or USB disconnects, keep the editor open. Click **Connect and read** or **Read keyboard again**. The editor compares pending edits with the device before enabling another write.
-
-## Peak60
-
-Open a `keyboard_config.json` export from lab.cerakey.com or click **Read Peak60**. The following instructions describe the Peak60 file format and features.
-
-> [!WARNING]
-> **This is not an official Cerakey product.** It isn't made, endorsed or supported by Cerakey.
-> The file format and USB protocol were worked out from the public lab.cerakey.com web app and
-> may change without notice. Use it at your own risk. Keep a backup of your settings (an export
-> from lab.cerakey.com, or **Export (encrypted)** here). If something goes wrong, use
-> lab.cerakey.com to restore your keyboard, and don't take problems with this editor to Cerakey
-> support.
-
-## Run
+## Run the editor
 
 ```sh
 npm install
-npm run dev        # http://localhost:5173 (open it in Chrome or Edge)
+npm run dev
 ```
 
-WebHID only works in Chromium browsers and on `localhost`/HTTPS, so open the page through the
-dev server, not as a `file://` page. `npm run build` produces a static site in `dist/` that you
-can host anywhere with HTTPS. Use `npm run preview` to serve it locally.
+Open the local address shown by Vite in Chrome or Edge. USB access requires WebHID and a page served over HTTPS or from `localhost`.
+Before you connect a keyboard, close other tabs that use it.
 
-## File passphrase
+## Assign a key on the ZEN75
 
-lab.cerakey.com encrypts exported `keyboard_config.json` files with a fixed passphrase. That
-passphrase is **not included in this project**. You'll need to find it yourself and supply it.
+The editor also supports other single-layout VIA definitions with rectangular keys. USB access supports VIA protocol versions 11 and 12.
 
-**What needs it:** opening an *encrypted* config file, and **Export (encrypted)**.
+1. Click **Open layout or config…**.
+2. Select the keyboard definition, such as `ZEN75.json`. The preview shows each key and its matrix address.
+3. Connect the keyboard by USB.
+4. Click **Connect and read**.
+5. Select the matching keyboard. The editor reads its layers and key assignments.
+6. Select a layer number above the keyboard.
+7. Click the key to change. For multiple keys, hold Shift, Ctrl, or Command as you click each additional key.
+8. Under **Key mapping**, select a category.
+9. Select an assignment. To enter a numeric value, use **Enter a keycode** and then **Stage binding**.
+10. Click the write button that shows the number of changes. Before the first write, the editor downloads a backup of the current keymap.
 
-**What works without it:** reading from and writing to the keyboard, auto-write, presets, and
-opening or exporting *decrypted* (plain JSON) files. You can use the editor fully without ever
-touching an encrypted file.
+The editor reads back each changed assignment to verify the write. If a write fails, keep the editor open.
+Reconnect the keyboard if necessary. Read the keyboard again to check which changes still need a write.
 
-### Setting it
+### Save or restore a keymap
 
-Either of these works:
+**Export keymap** saves all layers, including pending changes. To restore a keymap that you saved with this editor, follow these steps.
 
-- **`.env` file (recommended).** Copy the example and fill in the value, then restart `npm run dev`:
+1. Open the matching keyboard definition.
+2. Click **Connect and read** to read the keyboard.
+3. Use **Open file…** to select the keymap backup.
+4. Review the pending changes.
+5. Click the write button to apply the changes.
 
-  ```sh
-  cp .env.example .env
-  # edit .env:  VITE_CERAKEY_PASSPHRASE=<passphrase>
-  ```
+### Change ZEN75 lighting
 
-  `.env` is git-ignored, so the value stays out of the repository.
+Open **Lighting settings** to change the brightness, effect, speed, or color. The editor writes and verifies each change immediately.
+Keymap backups contain key assignments only.
 
-- **In the app.** If no passphrase is configured, the editor asks for it the first time you open
-  or export an encrypted file. You can also set or clear it later in the **Raw JSON** tab. A value
-  entered this way is stored in that browser's local storage and takes priority over `.env`.
+## Edit a Peak60 configuration
 
-### When it's missing or wrong
+This is an independent project. The Peak60 file format and USB protocol come from the public Cerakey editor and can change.
+Before you edit settings, save a backup from lab.cerakey.com or use **Export (encrypted)**. To restore that backup, import it at lab.cerakey.com.
 
-- **No passphrase:** the start screen shows a note. Opening an encrypted file asks for the
-  passphrase, and cancelling leaves the editor as it was. Export (encrypted) asks too; if you
-  cancel, nothing is exported, and you can still use **Export decrypted**.
-- **Wrong passphrase, or Cerakey changes it:** decrypting fails with "Could not decrypt the
-  file". You're asked once for a different passphrase before the error is shown.
+1. Click **Read Peak60** to load the settings from a connected keyboard. To edit a file, open a `keyboard_config.json` export instead.
+2. Change the settings or select a preset under **✨ Presets**.
+3. If the editor shows **No keyboard**, click **Connect keyboard**.
+4. Click **Write to keyboard…**.
+5. Select **Only my changes** if the keyboard matches the configuration you started with. Otherwise, select **The whole file**.
+6. Click **Start writing**.
 
-> **Note:** Vite copies `VITE_*` values into the JavaScript it builds. If `.env` is set when you
-> run `npm run build`, the passphrase ends up in `dist/`. Don't publish a build made with your
-> `.env` in place; leave the variable empty for builds you share, and enter it in the app instead.
+To send each edit to the keyboard immediately, enable **Auto-write**. Auto-write pauses if an edit would remove the last Fn1 key.
+If a write fails, click the status button to retry. Press Ctrl+Z to undo an edit. With auto-write enabled, the editor also writes the undo to the keyboard.
 
-## Use
+### Open or export an encrypted file
 
-1. Plug in the keyboard and click **Read from keyboard**. This loads everything on it (both
-   Windows and Mac keymaps, factory defaults, actuation / Rapid Trigger, advanced keys,
-   lighting and macros) in about 3 seconds. You can also open a `keyboard_config.json`
-   exported from lab.cerakey.com.
-2. Edit it, or pick something from **✨ Presets** (actuation profiles, lighting themes, keymap tweaks).
-3. Get it onto the keyboard:
-   - **Auto-write** (header checkbox) sends each change as soon as you make it. It pauses with a
-     warning if a change would leave no Fn1 key, and you can click the status pill to retry a
-     failed write.
-   - **Write to keyboard…** writes on demand: *only my changes*, or *the whole file*.
-   - **Export (encrypted)** saves a file you can import in lab.cerakey.com, which is handy as a backup.
+Cerakey uses a fixed passphrase for encrypted Peak60 files. Supply the passphrase when the editor prompts you.
+The editor stores the passphrase in this browser. Use **Raw JSON** to change or clear the stored value.
+USB access and plain JSON files work without a passphrase. Use **Export decrypted** to save a plain JSON file.
 
-Close lab.cerakey.com (and any other tab using the keyboard) first; only one page can talk to
-the device at a time. Every change can be undone with Ctrl+Z, and with auto-write on, undo is
-written to the keyboard too.
+For local development, copy `.env.example` to `.env`. Set `VITE_CERAKEY_PASSPHRASE` in `.env`, then restart the development server.
+A passphrase saved in the browser takes precedence. Before building a site for others, clear the build-time value.
+Vite includes that value in the published JavaScript.
 
-## Development
+For Peak60 file fields and USB commands, see the [format reference](FORMAT.md).
 
-```sh
-npm test           # packet builders vs. the official site's code, read/write round trips, presets, crypto
-npm run typecheck
-```
+## Build and test
 
-Many Peak60 tests use your own decrypted export as a fixture. They look for
-`keyboard_config (5).decrypted.json` in the project folder, or the path in `CERAKEY_FIXTURE`.
-Without one, those tests are skipped. The tests never need the real passphrase.
+`npm run build` checks the TypeScript types and creates a static site in `dist/`. Use `npm run preview` to serve the build locally.
 
-```sh
-CERAKEY_FIXTURE="/path/to/keyboard_config.decrypted.json" npm test
-```
+Run `npm test` for the automated tests. The VIA simulator and interface tests run without a keyboard.
+Some tests require local files. The test runner skips those tests when the files are unavailable.
 
-To test the vendor ZEN75 geometry, set `CERAKEY_VIA_DEFINITION` to the path of the original definition when running `npm test`. VIA simulator and UI tests run without hardware.
-
-- `src/via/`: VIA definitions, keymap backups, WebHID commands, lighting, and the layer editor
-- `src/layout.ts`: physical key geometry and display dimensions
-- `src/hid/protocol.ts`: 64-byte command builders and the command allowlist
-- `src/hid/device.ts`: WebHID transport (send, wait for reply, retry)
-- `src/hid/writer.ts`: builds the ordered write plan from a config (with an optional diff baseline)
-- `src/hid/reader.ts`: reads the whole keyboard into a config
-- `src/presets.ts`: one-click presets
-- `tests/sim.ts`: a simulated keyboard used by the read/write round-trip tests
-- `src/main.ts`: UI
-- `src/crypto.ts`: file encryption; the passphrase comes from `VITE_CERAKEY_PASSPHRASE`
-- `tests/official-reference.ts` (not in the repo): an optional local test oracle copied from the official site. When present, extra tests compare packets byte for byte against it.
-- `FORMAT.md`: file format and protocol notes
-- `legacy/`: the previous plain-JavaScript version
+| Optional test input | How to supply it |
+| --- | --- |
+| Decrypted Peak60 export | Set `CERAKEY_FIXTURE` to the file path, or place `keyboard_config (5).decrypted.json` in the project root. |
+| Original ZEN75 definition | Set `CERAKEY_VIA_DEFINITION` to the file path. |
+| Reference packet builders | Place the local reference module at `tests/official-reference.ts`. |

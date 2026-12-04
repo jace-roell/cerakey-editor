@@ -1,4 +1,5 @@
-import { KEYCODES } from "../keycodes";
+import { bindings, groups, type Binding, type Group } from "./bindings";
+import { colorHex, hueSaturation } from "./color";
 import { boardStyle, keyStyle } from "../layout";
 import type { Definition, LightControl } from "./definition";
 import { ViaDevice } from "./device";
@@ -16,6 +17,8 @@ export class ViaEditor {
   private selection = new Set<number>();
   private lights = new Map<number, number[]>();
   private layer = 0;
+  private group: Group = "Basic";
+  private settings = false;
   private events = new AbortController();
   busy = false;
   constructor(readonly board: Definition, readonly download: (text: string, name: string) => void) {
@@ -45,18 +48,34 @@ export class ViaEditor {
       if (e.shiftKey || e.ctrlKey || e.metaKey) {
         if (this.selection.has(index)) this.selection.delete(index); else this.selection.add(index);
       } else this.selection = new Set([index]);
+      const snapshot = this.map?.draft;
+      if (snapshot && this.selection.size === 1) {
+        this.group = bindings(board, snapshot).get(snapshot.layers[this.layer][index])?.group ?? "Basic";
+      }
       this.render();
       element("viaBoard").querySelector<HTMLElement>(`[data-index="${index}"]`)?.focus({ preventScroll: true });
     });
     bind("viaAll", "click", () => { this.selection = new Set(board.keys.map(k => k.r * board.cols + k.c)); this.render(); });
     bind("viaClear", "click", () => { this.selection.clear(); this.render(); });
-    bind("viaPicker", "change", e => { element<HTMLInputElement>("viaCode").value = (e.target as HTMLSelectElement).value; });
+    bind("viaMappings", "click", () => { this.settings = false; this.render(); });
+    bind("viaSettings", "click", () => { this.settings = true; this.render(); });
+    bind("viaGroups", "click", e => {
+      const group = (e.target as HTMLElement).closest<HTMLButtonElement>("button")?.dataset.group as Group;
+      if (!groups.includes(group)) return;
+      this.group = group;
+      this.render();
+      element("viaGroups").querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus();
+    });
+    bind("viaChoices", "click", e => {
+      const button = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-code]");
+      if (!button || button.disabled) return;
+      this.stage(Number(button.dataset.code));
+      element("viaChoices").querySelector<HTMLButtonElement>(`[data-code="${button.dataset.code}"]`)?.focus();
+    });
     bind("viaAssign", "click", () => {
       const text = element<HTMLInputElement>("viaCode").value.trim();
       if (!/^(0x[\da-f]{1,4}|\d{1,5})$/i.test(text) || Number(text) > 65535) return this.status("Enter a keycode from 0 to 65535.");
-      for (const index of this.selection) this.map!.draft.layers[this.layer][index] = Number(text);
-      this.render();
-      this.status("Binding staged. Select Write changes to apply it.");
+      this.stage(Number(text));
     });
     navigator.hid?.addEventListener("disconnect", e => {
       if ((e as HIDConnectionEvent).device !== this.device?.hid) return;
@@ -154,18 +173,11 @@ export class ViaEditor {
     this.status("Changes written and verified.");
   }
 
-  private codes() {
-    const options = new Map<number, string>([[0, "None"], [1, "Transparent"]]);
-    for (const [key, info] of Object.entries(KEYCODES)) {
-      const n = Number(key);
-      if ((n >= 4 && n <= 115) || (n >= 224 && n <= 231)) options.set(n, info.l);
-    }
-    if (this.map) {
-      const base = this.map.base.protocol === 11 ? 0x7f00 : 0x7e00;
-      this.board.customCodes.forEach((name, i) => options.set(base+i, name));
-      this.map.draft.layers.forEach((_, i) => options.set(0x5220+i, `MO(${i})`));
-    }
-    return options;
+  private stage(code: number) {
+    if (!this.map || this.busy || !this.selection.size) return;
+    for (const index of this.selection) this.map.draft.layers[this.layer][index] = code;
+    this.render();
+    this.status("Binding staged. Select Write changes to apply it.");
   }
 
   private render() {
@@ -188,7 +200,7 @@ export class ViaEditor {
       button.disabled = this.busy;
     }
     element("viaLayerField").hidden = !map;
-    const options = this.codes();
+    const options = map ? bindings(this.board, map.draft) : new Map<number, Binding>();
     const grid = document.createElement("div");
     grid.className = "kb-inner";
     grid.style.cssText = boardStyle(this.board.keys);
@@ -206,13 +218,13 @@ export class ViaEditor {
       btn.classList.toggle("changed", code !== map?.base.layers[this.layer][i]);
       const label = document.createElement("span");
       label.className = "lbl";
-      label.textContent = code === undefined ? addr : options.get(code) ?? hex(code);
+      label.textContent = code === undefined ? addr : options.get(code)?.label ?? hex(code);
       btn.append(label);
       if (code !== undefined) {
         const sub = document.createElement("span");
         sub.className = "sub"; sub.textContent = addr; btn.append(sub);
       }
-      btn.title = code === undefined ? addr : addr + " · " + hex(code);
+      btn.title = code === undefined ? addr : (options.get(code)?.description ?? "Keycode") + " · " + addr + " · " + hex(code);
       grid.append(btn);
     }
     element("viaBoard").replaceChildren(grid);
@@ -236,21 +248,50 @@ export class ViaEditor {
     write.classList.toggle("primary", count > 0 && !!map?.ready);
     read.classList.toggle("primary", !map?.ready);
     write.disabled = this.busy || !map?.ready || !count || !this.device;
-    const binding = element<HTMLFieldSetElement>("viaBinding");
-    binding.hidden = !map;
-    binding.disabled = this.busy || !this.selection.size;
-    const picker = element<HTMLSelectElement>("viaPicker");
-    picker.replaceChildren(new Option("Choose a binding", ""), ...Array.from(options, ([code, name]) => new Option(name, hex(code))));
+    element("viaTools").hidden = !map;
+    if (!this.lights.size) this.settings = false;
+    element("viaSettings").hidden = !this.lights.size;
+    for (const [id, active] of [["viaMappings", !this.settings], ["viaSettings", this.settings]] as const) {
+      element(id).setAttribute("aria-pressed", String(active));
+      element(id).classList.toggle("on", active);
+    }
+    element("viaBinding").hidden = !map || this.settings;
+    const disabled = this.busy || !this.selection.size;
     const selectedCodes = new Set(Array.from(this.selection, i => map?.draft.layers[this.layer][i]));
     const current = selectedCodes.size === 1 ? [...selectedCodes][0] : undefined;
+    const available = new Set([...options.values()].filter(b => b.available).map(b => b.group));
+    if (!available.has(this.group)) this.group = "Basic";
+    const categories = element("viaGroups");
+    categories.replaceChildren();
+    for (const group of groups.filter(g => available.has(g))) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = group;
+      button.dataset.group = group;
+      button.setAttribute("aria-pressed", String(group === this.group));
+      categories.append(button);
+    }
+    const choices = element("viaChoices");
+    choices.replaceChildren();
+    for (const [code, binding] of options) {
+      if (!binding.available || binding.group !== this.group) continue;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = binding.label;
+      button.dataset.code = String(code);
+      button.title = binding.description + " · " + hex(code);
+      button.setAttribute("aria-pressed", String(code === current));
+      button.disabled = disabled;
+      choices.append(button);
+    }
     element<HTMLInputElement>("viaCode").value = current === undefined ? "" : hex(current);
-    picker.value = current !== undefined && options.has(current) ? hex(current) : "";
+    element<HTMLInputElement>("viaCode").disabled = element<HTMLButtonElement>("viaAssign").disabled = disabled;
     this.renderLights();
   }
 
   private renderLights() {
     const area = element<HTMLFieldSetElement>("viaLighting");
-    area.hidden = !this.lights.size;
+    area.hidden = !this.settings;
     area.disabled = this.busy || !this.device || !this.map?.ready;
     const list = element("viaLights");
     list.replaceChildren();
@@ -258,31 +299,42 @@ export class ViaEditor {
       const values = this.lights.get(control.id);
       const effect = this.lights.get(2)?.[0];
       if (!values || (control.excludedEffects.length && (effect === undefined || control.excludedEffects.includes(effect)))) continue;
-      const row = document.createElement("div");
-      const inputs = values.map((n, i) => {
-        const label = document.createElement("label");
-        label.textContent = control.id === 4 ? (i ? "Saturation" : "Hue") : control.label;
-        let input: HTMLSelectElement | HTMLInputElement;
-        if (control.choices) {
-          input = document.createElement("select");
-          for (const [name, v] of control.choices) input.add(new Option(name, String(v)));
-          if (!control.choices.some(([, v]) => v === n)) input.add(new Option("Device value " + n, String(n)));
+      const row = document.createElement("label");
+      row.textContent = control.label;
+      const id = "viaLight" + control.id;
+      let input: HTMLSelectElement | HTMLInputElement;
+      if (control.choices) {
+        input = document.createElement("select");
+        for (const [name, value] of control.choices) input.add(new Option(name.replace(/_/g, " "), String(value)));
+        if (!control.choices.some(([, v]) => v === values[0])) input.add(new Option("Device value " + values[0], String(values[0])));
+        input.value = String(values[0]);
+      } else {
+        input = document.createElement("input");
+        if (control.id === 4) {
+          input.type = "color";
+          input.title = "Hue and saturation";
+          input.value = colorHex(values);
         } else {
-          input = document.createElement("input");
-          input.type = "number"; input.min = String(control.min); input.max = String(control.max);
-          input.title = `${control.min}–${control.max}`;
+          input.type = "range";
+          input.min = String(control.min);
+          input.max = String(control.max);
+          input.value = String(values[0]);
+          const output = document.createElement("output");
+          output.htmlFor.add(id);
+          output.textContent = input.value;
+          input.oninput = () => { output.textContent = input.value; };
+          row.append(output);
         }
-        input.value = String(n);
-        label.append(input); row.append(label);
-        return input;
-      });
-      const apply = document.createElement("button");
-      apply.className = "btn small"; apply.textContent = "Apply " + control.label.toLowerCase();
-      apply.onclick = () => {
-        const next = inputs.map(input => input.value === "" ? NaN : Number(input.value));
-        void this.run(() => this.applyLight(control, next), "Updating lighting…");
+      }
+      input.id = id;
+      input.setAttribute("aria-label", control.label);
+      input.onchange = async () => {
+        const next = control.id === 4 ? hueSaturation(input.value, values[0]) : [Number(input.value)];
+        await this.run(() => this.applyLight(control, next), "Updating lighting…");
+        document.getElementById(id)?.focus({ preventScroll: true });
       };
-      row.append(apply); list.append(row);
+      row.append(input);
+      list.append(row);
     }
   }
 

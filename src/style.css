@@ -237,3 +237,26 @@ body.via-mode .device-actions, body.via-mode .file-actions > button:not(#openFil
 }
 #viaLayers button:hover { background: var(--surface-2); color: var(--text); }
 #viaLayers button[aria-pressed=true] { background: var(--accent-soft); color: var(--text); font-weight: 700; }
+
+.binding-browser { display: grid; grid-template-columns: 105px 1fr; gap: 14px; margin: 14px 0; }
+#viaGroups { display: flex; flex-direction: column; gap: 3px; align-items: stretch; }
+#viaGroups button, #viaChoices button {
+  font: inherit; cursor: pointer; border-radius: 6px; color: var(--text);
+}
+#viaGroups button { border: 0; background: transparent; text-align: left; padding: 8px 10px; }
+#viaGroups button[aria-pressed=true] { background: var(--surface-2); font-weight: 650; }
+#viaChoices { display: grid; grid-template-columns: repeat(auto-fill, minmax(66px, 1fr)); gap: 6px; align-content: start; }
+#viaChoices button { min-height: 44px; padding: 4px; border: 1px solid var(--line); background: var(--key); font-size: 12px; overflow-wrap: anywhere; }
+#viaChoices button:enabled:hover, #viaChoices button[aria-pressed=true] { border-color: var(--accent); background: var(--accent-soft); }
+#viaChoices button:disabled { cursor: default; color: var(--muted); }
+#viaBinding details { margin: 12px 0; }
+#viaBinding summary { cursor: pointer; color: var(--muted); margin-bottom: 8px; }
+#viaEditor #viaLights label { display: flex; flex-wrap: nowrap; min-height: 45px; margin: 0; border-bottom: 1px solid var(--line); }
+#viaLights input, #viaLights select { margin-left: auto; max-width: 50%; }
+#viaLights output { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+#viaLights output + input { margin-left: 0; }
+#viaLight4 { width: 36px; height: 30px; cursor: pointer; }
+@media (max-width: 600px) {
+  .binding-browser { grid-template-columns: 1fr; }
+  #viaGroups { flex-direction: row; flex-wrap: wrap; }
+}

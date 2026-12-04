@@ -77,3 +77,54 @@ it("preserves edits after a failed write, rereads, retries, and exports the orig
   expect(download).toHaveBeenCalledTimes(1);
   expect(JSON.parse(download.mock.calls[0][0]).layers).toEqual([backup.layers[0]]);
 });
+
+it("displays RGB Toggle on a key and stages a lighting binding on the selected layer", () => {
+  editor.import({ ...backup, layers: [backup.layers[0], [0x7820, 0, 0, 0x7827]] });
+  document.querySelector<HTMLButtonElement>('#viaLayers [data-layer="1"]')!.click();
+  const key = () => document.querySelector<HTMLButtonElement>('#viaBoard [data-index="0"]')!;
+  expect(key().querySelector(".lbl")?.textContent).toBe("RGB Toggle");
+  key().click();
+  expect(document.querySelector("#viaGroups [aria-pressed=true]")?.textContent).toBe("Lighting");
+  document.querySelector<HTMLButtonElement>('#viaChoices [data-code="30759"]')!.click();
+  expect(key().querySelector(".lbl")?.textContent).toBe("Bright +");
+  expect(editor.map!.draft.layers).toEqual([backup.layers[0], [0x7827,0,0,0x7827]]);
+  expect(editor.map!.base.layers[1][0]).toBe(0x7820);
+});
+
+it("writes a color swatch and hides it for an excluded effect", async () => {
+  await editor.close();
+  const lights = [
+    { id: 2, label: "Effect", min: 0, max: 255, choices: [["Off", 0], ["Solid", 1]] as [string, number][], excludedEffects: [] },
+    { id: 4, label: "Color", min: 0, max: 255, excludedEffects: [0] },
+  ];
+  const values: Record<number, number[]> = { 2: [1], 4: [85, 255] };
+  const exchange = vi.fn(async (bytes: number[]) => {
+    const reply = new Uint8Array(32);
+    reply.set(bytes);
+    switch (bytes[0]) {
+      case 1: reply[2] = 12; break;
+      case 17: reply[1] = 1; break;
+      case 18: break;
+      case 8: reply.set(values[bytes[2]], 3); break;
+      case 7: values[bytes[2]] = bytes.slice(3); break;
+      case 9: break;
+      default: throw Error("Unexpected command");
+    }
+    return reply;
+  });
+  Object.defineProperty(navigator, "hid", { value: new EventTarget(), configurable: true });
+  vi.spyOn(ViaDevice, "choose").mockResolvedValue({ hid: {}, exchange } as unknown as ViaDevice);
+  editor = new ViaEditor({ ...board, lights }, download);
+  button("viaRead").click();
+  await vi.waitFor(() => expect(button("viaSettings").hidden).toBe(false));
+  button("viaSettings").click();
+  expect(input("viaLight4").value).toBe("#00ff00");
+  input("viaLight4").value = "#ff0000";
+  input("viaLight4").dispatchEvent(new Event("change"));
+  await vi.waitFor(() => expect(button("viaStatus").textContent).toContain("Color saved"));
+  expect(values[4]).toEqual([0, 255]);
+  input("viaLight2").value = "0";
+  input("viaLight2").dispatchEvent(new Event("change"));
+  await vi.waitFor(() => expect(document.getElementById("viaLight4")).toBeNull());
+  expect(values[2]).toEqual([0]);
+});

@@ -29,11 +29,12 @@ export class KeyboardDevice {
   /** Opens a device the page already has permission for, or asks the user to pick one. */
   static async connect(prompt: boolean): Promise<KeyboardDevice | null> {
     if (!hidSupported()) throw new Error("WebHID isn't available. Use Chrome or Edge, served from localhost (npm run dev).");
-    const isVendorIface = (d: HIDDevice) => d.collections.some(c => c.usagePage === 65456 && c.usage === 1);
-    let dev = (await navigator.hid.getDevices()).find(d => HID_FILTERS.some(f => f.productId === d.productId) && isVendorIface(d));
+    const isVendorIface = (d: HIDDevice) => HID_FILTERS.some(f => f.vendorId === d.vendorId && f.productId === d.productId) &&
+      d.collections.some(c => c.usagePage === 65456 && c.usage === 1);
+    let dev = (await navigator.hid.getDevices()).find(isVendorIface);
     if (!dev && prompt) {
       const picked = await navigator.hid.requestDevice({ filters: HID_FILTERS });
-      dev = picked.find(isVendorIface) ?? picked[0];
+      dev = picked.find(isVendorIface);
     }
     if (!dev) return null;
     if (!dev.opened) await dev.open();

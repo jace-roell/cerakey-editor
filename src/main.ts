@@ -1,10 +1,13 @@
 // Peak60 (Cerakey HE60) config editor: UI.
 import "./style.css";
+import { parseDefinition, record } from "./via/definition";
+import { ViaEditor } from "./via/editor";
+import { boardStyle, keyStyle } from "./layout";
 import {
   ADV_TYPES, EMPTY_ADV, FN1, LAYOUT, LIGHT_MODES, MACRO_BASE, MACRO_MODES, MOD_BITS,
   activeOs, advType, bindOf, defaultOf, describe, id, isRT, keyColor, label, lightArea, macroFix, mirrorSpaceLeds, slot,
 } from "./config";
-import { ENV_PASSPHRASE, MissingPassphraseError, decryptText, encryptConfig, isEncryptedFile } from "./crypto";
+import { ENV_PASSPHRASE, MissingPassphraseError, decryptText, encryptConfig, isConfig, isEncryptedFile } from "./crypto";
 import { KeyboardDevice, hex, hidSupported } from "./hid/device";
 import { identityOf, readConfig } from "./hid/reader";
 import { buildWritePlan, runPlan, summarize, type Section, type Step } from "./hid/writer";
@@ -25,10 +28,19 @@ function savePassphrase(value: string): void {
   } catch { /* storage blocked */ }
   updatePassphraseUi();
 }
-/** Asks for the passphrase; returns null if the user cancels. Doesn't save it. */
-function promptPassphrase(why: string): string | null {
-  const v = window.prompt(`${why}\n\nEnter the Cerakey file passphrase. It isn't included with this editor; see the README.\nIt's remembered in this browser only.`, "");
-  return v?.trim() ? v.trim() : null;
+function promptPassphrase(reason: string): Promise<string | null> {
+  const dialog = $<HTMLDialogElement>("#passDlg");
+  const input = $<HTMLInputElement>("input", dialog);
+  $("#passReason").textContent = reason;
+  dialog.returnValue = "";
+  dialog.showModal();
+  return new Promise(resolve => {
+    dialog.addEventListener("close", () => {
+      const value = input.value.trim();
+      input.value = "";
+      resolve(dialog.returnValue === "continue" && value ? value : null);
+    }, { once: true });
+  });
 }
 function updatePassphraseUi(): void {
   const missing = !passphrase;
@@ -49,6 +61,9 @@ let selected = new Set<string>();
 let undoStack: string[] = [];
 let curMacro = 0;
 let device: KeyboardDevice | null = null;
+let via: ViaEditor | undefined;
+let opening = false;
+let connecting = false;
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string, el: ParentNode = document): T => el.querySelector<T>(s)!;
 const $opt = <T extends HTMLElement = HTMLElement>(s: string, el: ParentNode = document): T | null => el.querySelector<T>(s);
@@ -120,15 +135,39 @@ function loadConfig(next: KeyboardConfig): void {
 const hasUnwrittenChanges = (): boolean => !!cfg && buildWritePlan(cfg, { baseline }).length > 0;
 
 async function openFile(file: File): Promise<void> {
+  if (opening || connecting || reading || writing || autoBusy || via?.busy) return toast("Wait for the current operation to finish.", "err");
+  opening = true;
+  $("#app").inert = $(".topbar").inert = true;
+  const mayReplace = () => !(hasUnwrittenChanges() || via?.dirty) || confirm("Discard staged edits and open this file?");
   try {
     const text = await file.text();
+    const data: unknown = JSON.parse(text);
+    if (record(data) && data.format === "cerakey-via-keymap-v1") {
+      if (!via) throw Error("Open the matching VIA keyboard definition before opening its keymap backup.");
+      via.import(data);
+      return;
+    }
+    if (!isConfig(data) && record(data) && ("layouts" in data || "matrix" in data)) {
+      const board = parseDefinition(data);
+      if (!mayReplace()) return;
+      clearTimeout(autoTimer);
+      await via?.close();
+      await disconnect();
+      cfg = baseline = null;
+      undoStack = [];
+      via = new ViaEditor(board, download);
+      document.body.classList.add("via-mode");
+      $("#dropZone").hidden = $("#editor").hidden = true;
+      $("#viaEditor").hidden = false;
+      return;
+    }
     let next: KeyboardConfig;
     if (!isEncryptedFile(text)) {
       next = decryptText(text, passphrase);
     } else {
       // Try the configured passphrase, then let the user enter one (once more after a wrong
       // try). A typed passphrase is only remembered after it actually decrypts the file.
-      let candidate = passphrase || promptPassphrase(`"${file.name}" is encrypted.`);
+      let candidate = passphrase || await promptPassphrase(`"${file.name}" is encrypted.`);
       if (!candidate) return;
       for (let attempt = 0; ; attempt++) {
         try {
@@ -137,16 +176,24 @@ async function openFile(file: File): Promise<void> {
           break;
         } catch (e) {
           if (e instanceof MissingPassphraseError || attempt >= 1) throw e;
-          candidate = promptPassphrase(`Couldn't decrypt "${file.name}" with that passphrase.`);
+          candidate = await promptPassphrase(`Couldn't decrypt "${file.name}" with that passphrase.`);
           if (!candidate) throw e;
         }
       }
     }
-    if (hasUnwrittenChanges() && !confirm("Opening this file discards the edits you haven't written to the keyboard. Continue?")) return;
+    if (!mayReplace()) return;
+    await via?.close();
+    via = undefined;
+    document.body.classList.remove("via-mode");
+    $("#viaEditor").hidden = true;
     loadConfig(next);
     toast(`Loaded ${file.name}`, "ok");
   } catch (e) {
     toast((e as Error).message, "err");
+  } finally {
+    opening = false;
+    $("#app").inert = $(".topbar").inert = false;
+    if (cfg && autoWrite && device) scheduleAutoWrite();
   }
 }
 function download(text: string, name: string, type = "application/json"): void {
@@ -162,10 +209,10 @@ function confirmProblems(action: string): boolean {
   const problems = validate();
   return !problems.length || confirm(`Possible problems:\n\n• ${problems.join("\n• ")}\n\n${action} anyway?`);
 }
-function exportEncrypted(): void {
+async function exportEncrypted(): Promise<void> {
   if (!confirmProblems("Export")) return;
   if (!passphrase) {
-    const v = promptPassphrase("Exporting an encrypted file for lab.cerakey.com.");
+    const v = await promptPassphrase("Enter the passphrase to export an encrypted file for lab.cerakey.com.");
     if (!v) return toast("Not exported: no passphrase. Use Export decrypted for a plain JSON copy.", "err");
     savePassphrase(v);
   }
@@ -218,9 +265,7 @@ function renderInfo(): void {
 }
 
 function renderKeyboard(): void {
-  const U = 54, G = 5;
-  const width = 15 * U + 14 * G, height = 5 * U + 4 * G;
-  let html = `<div class="kb-inner" style="width:${width}px;height:${height}px">`;
+  let html = `<div class="kb-inner" style="${boardStyle(LAYOUT)}">`;
   for (const p of LAYOUT) {
     const key = keyAt(p.r, p.c);
     if (!key) continue;
@@ -237,7 +282,7 @@ function renderKeyboard(): void {
     const col = tab === "lighting" ? keyColor(C(), key, p.r, p.c) : null;
     const adv = advType(key);
     html += `<div class="${cls}" data-id="${id(p.r, p.c)}" title="${esc(describe(code))}  [r${p.r} c${p.c}]"
-      style="left:${p.x * (U + G)}px;top:${p.y * (U + G)}px;width:${p.w * U + (p.w - 1) * G}px;height:${U}px">
+      style="${keyStyle(p)}">
       <div class="lbl${lbl.length > 7 ? " long" : ""}">${esc(lbl)}</div><div class="sub">${esc(sub)}</div>
       ${adv ? `<span class="tag">${adv}</span>` : ""}
       ${col ? `<span class="swatch" style="background:rgb(${col.R},${col.G},${col.B})"></span>` : ""}</div>`;
@@ -641,6 +686,8 @@ function updateDeviceUi(): void {
 }
 
 async function connect(prompt: boolean): Promise<void> {
+  if (opening || connecting || via) return;
+  connecting = true;
   try {
     device = await KeyboardDevice.connect(prompt);
     if (device) {
@@ -653,6 +700,7 @@ async function connect(prompt: boolean): Promise<void> {
     if ((e as DOMException)?.name !== "NotFoundError") toast((e as Error).message, "err");
     device = null;
   }
+  connecting = false;
   updateDeviceUi();
 }
 async function disconnect(): Promise<void> {
@@ -721,7 +769,7 @@ function scheduleAutoWrite(delay = 350): void {
   autoTimer = window.setTimeout(() => void autoWriteNow(), delay);
 }
 async function autoWriteNow(): Promise<void> {
-  if (!autoWrite || !device || !cfg) return refreshAutoStatus();
+  if (opening || !autoWrite || !device || !cfg) return refreshAutoStatus();
   if (autoBusy || writing || reading) { autoPending = true; return; }
   const s = C().system;
   if (s.vid !== device.vendorId || s.pid !== device.productId) {
@@ -866,6 +914,7 @@ async function startWrite(): Promise<void> {
 
 // ---------- wiring ----------
 function init(): void {
+  for (const id of ["#startOpen", "#openFile"]) $(id).addEventListener("click", () => $("#fileInput").click());
   $<HTMLInputElement>("#fileInput").addEventListener("change", e => {
     const input = e.target as HTMLInputElement;
     const f = input.files?.[0];

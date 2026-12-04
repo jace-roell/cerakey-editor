@@ -4,7 +4,7 @@
 // to the device. runPlan() sends a plan through a KeyboardDevice.
 import { codeOf, layerKey, lightArea } from "../config";
 import type { KeyConfig, KeyboardConfig, Macro, OsKey, Performance } from "../types";
-import type { KeyboardDevice } from "./device";
+import type { KeyboardConnection } from "./device";
 import * as P from "./protocol";
 
 export type Section = "system" | "performance" | "keymap" | "advanced" | "lighting" | "macros";
@@ -127,7 +127,7 @@ export interface RunResult {
 
 /** Sends every step in order. A failed step is recorded and the rest still run, as in the official import. */
 export async function runPlan(
-  dev: KeyboardDevice,
+  dev: KeyboardConnection,
   steps: Step[],
   onProgress: (done: number, total: number, step: Step) => void,
   signal?: AbortSignal,

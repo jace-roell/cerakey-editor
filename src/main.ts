@@ -1,4 +1,4 @@
-// Peak60 (Cerakey HE60) config editor: UI.
+// Shared keyboard editor shell; device-specific editors supply supported settings.
 import "./style.css";
 import { parseDefinition, record } from "./via/definition";
 import { ViaEditor } from "./via/editor";
@@ -8,11 +8,12 @@ import {
   activeOs, advType, bindOf, defaultOf, describe, id, isRT, keyColor, label, lightArea, macroFix, mirrorSpaceLeds, slot,
 } from "./config";
 import { ENV_PASSPHRASE, MissingPassphraseError, decryptText, encryptConfig, isConfig, isEncryptedFile } from "./crypto";
-import { KeyboardDevice, hex, hidSupported } from "./hid/device";
+import { KeyboardDevice, hex, hidSupported, type KeyboardConnection } from "./hid/device";
 import { identityOf, readConfig } from "./hid/reader";
 import { buildWritePlan, runPlan, summarize, type Section, type Step } from "./hid/writer";
 import { KEY_GROUPS } from "./keycodes";
 import { PRESETS, previewColours, type PresetGroup } from "./presets";
+import { DemoPeak, DemoVia, zenDemoDefinition } from "./dev/keyboards";
 import type { KeyConfig, KeyboardConfig, OsKey, Performance, Rgb } from "./types";
 
 // ---------- state ----------
@@ -51,7 +52,10 @@ let tab = "keymap";
 let selected = new Set<string>();
 let undoStack: string[] = [];
 let curMacro = 0;
-let device: KeyboardDevice | null = null;
+let device: KeyboardConnection | null = null;
+let demoMode = false;
+let demoPeak: DemoPeak | undefined;
+const autoWriteStorageKey = () => demoMode ? "cerakey.demo.autoWrite" : "cerakey.autoWrite";
 let via: ViaEditor | undefined;
 let opening = false;
 let connecting = false;
@@ -95,6 +99,7 @@ function mutate(fn: () => void): void {
   scheduleAutoWrite();
 }
 function undo(): void {
+  if (via) return;
   const prev = undoStack.pop();
   if (!prev) return;
   cfg = JSON.parse(prev) as KeyboardConfig;
@@ -108,6 +113,8 @@ function undo(): void {
 // ---------- file I/O ----------
 /** Replaces the open config. `baseline` is what the keyboard is assumed to hold. */
 function loadConfig(next: KeyboardConfig): void {
+  try { autoWrite = localStorage.getItem(autoWriteStorageKey()) === "1"; } catch { /* storage blocked */ }
+  $<HTMLInputElement>("#autoWrite").disabled = false;
   cfg = next;
   baseline = clone(next);
   undoStack = [];
@@ -146,10 +153,8 @@ async function openFile(file: File): Promise<void> {
       await disconnect();
       cfg = baseline = null;
       undoStack = [];
-      via = new ViaEditor(board, download);
-      document.body.classList.add("via-mode");
-      $("#dropZone").hidden = $("#editor").hidden = true;
-      $("#viaEditor").hidden = false;
+      const simulated = demoMode ? new DemoVia(board) : undefined;
+      via = new ViaEditor(board, download, simulated ? async () => { await simulated.open(); return simulated; } : undefined, demoMode);
       return;
     }
     let next: KeyboardConfig;
@@ -175,8 +180,6 @@ async function openFile(file: File): Promise<void> {
     if (!mayReplace()) return;
     await via?.close();
     via = undefined;
-    document.body.classList.remove("via-mode");
-    $("#viaEditor").hidden = true;
     loadConfig(next);
     toast(`Loaded ${file.name}`, "ok");
   } catch (e) {
@@ -201,6 +204,7 @@ function confirmProblems(action: string): boolean {
   return !problems.length || confirm(`Possible problems:\n\n• ${problems.join("\n• ")}\n\n${action} anyway?`);
 }
 function exportEncrypted(): void {
+  if (via) return;
   if (!confirmProblems("Export")) return;
   if (!passphrase) {
     const v = promptPassphrase("Exporting an encrypted file for lab.cerakey.com.");
@@ -214,7 +218,7 @@ function exportEncrypted(): void {
   }
   toast("Exported keyboard_config.json", "ok");
 }
-const exportPlain = (): void => download(JSON.stringify(C(), null, 2), "keyboard_config.decrypted.json");
+const exportPlain = (): void => { if (cfg && !via) download(JSON.stringify(C(), null, 2), "keyboard_config.decrypted.json"); };
 
 function validate(): string[] {
   const out: string[] = [];
@@ -234,7 +238,7 @@ function validate(): string[] {
 
 // ---------- rendering ----------
 function render(): void {
-  if (!cfg) return;
+  if (!cfg || via) return;
   renderInfo();
   $$("#osSeg button").forEach(b => b.classList.toggle("on", b.dataset.os === os));
   $$("#layerSeg button").forEach(b => b.classList.toggle("on", Number(b.dataset.layer) === layer));
@@ -547,6 +551,7 @@ function bindPanel(): void {
 }
 
 function onPanelClick(e: Event): void {
+  if (via) return;
   const t = e.target as HTMLElement;
   const chip = t.closest<HTMLElement>(".chip");
   if (chip) return assign(Number(chip.dataset.code));
@@ -641,6 +646,7 @@ function onPanelClick(e: Event): void {
 // ---------- keyboard selection ----------
 let dragging = false, dragAdd = true;
 function onKeyDown(e: MouseEvent): void {
+  if (via) return;
   const el = (e.target as HTMLElement).closest<HTMLElement>(".key");
   if (!el) return;
   e.preventDefault();
@@ -656,6 +662,7 @@ function onKeyDown(e: MouseEvent): void {
   render();
 }
 function onKeyEnter(e: MouseEvent): void {
+  if (via) return;
   if (!dragging) return;
   const el = (e.target as HTMLElement).closest<HTMLElement>(".key");
   if (!el) return;
@@ -666,13 +673,16 @@ function onKeyEnter(e: MouseEvent): void {
 
 // ---------- keyboard device ----------
 function updateDeviceUi(): void {
+  if (via) return;
   const st = $("#devStatus");
   st.textContent = device ? `${device.name} connected` : hidSupported() ? "No keyboard" : "WebHID unavailable";
   st.classList.toggle("on", !!device);
   $("#connectBtn").textContent = device ? "Disconnect" : "Connect keyboard";
-  $<HTMLButtonElement>("#connectBtn").disabled = !hidSupported();
-  $<HTMLButtonElement>("#readBtn").disabled = $<HTMLButtonElement>("#readBtn2").disabled = !hidSupported();
+  $<HTMLButtonElement>("#connectBtn").disabled = !demoMode && !hidSupported();
+  $<HTMLButtonElement>("#readBtn").disabled = $<HTMLButtonElement>("#readBtn2").disabled = !demoMode && !hidSupported();
   $<HTMLButtonElement>("#writeBtn").disabled = !device || !cfg;
+  $("#exportBtn").textContent = "Export (encrypted)";
+  $("#exportPlainBtn").hidden = false;
   refreshAutoStatus();
 }
 
@@ -680,7 +690,11 @@ async function connect(prompt: boolean): Promise<void> {
   if (opening || connecting || via) return;
   connecting = true;
   try {
-    device = await KeyboardDevice.connect(prompt);
+    if (demoMode) {
+      demoPeak ??= new DemoPeak();
+      await demoPeak.open();
+      device = demoPeak;
+    } else device = await KeyboardDevice.connect(prompt);
     if (device) {
       const info = await device.info().catch(() => null);
       toast(info ? `Connected: ${device.name}, firmware ${info.appVersion}, protocol ${info.protocol}` : `Connected: ${device.name}`, "ok");
@@ -703,12 +717,14 @@ async function disconnect(): Promise<void> {
 // ---------- read from keyboard ----------
 let reading = false;
 async function readFromKeyboard(): Promise<void> {
-  if (reading || writing || autoBusy) return toast("The keyboard is busy; try again in a moment", "err");
+  if (via) return;
+  if (reading || writing || autoBusy || opening || connecting) return toast("The keyboard is busy; try again in a moment", "err");
   if (!device) await connect(true);
   if (!device) return;
   if (hasUnwrittenChanges() && !confirm("Reading from the keyboard replaces the open config, including edits you haven't written. Continue?")) return;
   const dlg = $<HTMLDialogElement>("#readDlg");
   const prog = $("#readProgress");
+  $("#readDescription").textContent = "Keymaps (Windows and Mac), actuation, advanced keys, lighting and macros. Keep the keyboard plugged in.";
   $("#readResult").innerHTML = "";
   $("#readClose").hidden = true;
   dlg.showModal();
@@ -733,7 +749,7 @@ async function readFromKeyboard(): Promise<void> {
 
 // ---------- auto-write ----------
 let autoWrite = false;
-try { autoWrite = localStorage.getItem("cerakey.autoWrite") === "1"; } catch { /* storage blocked */ }
+try { autoWrite = localStorage.getItem(autoWriteStorageKey()) === "1"; } catch { /* storage blocked */ }
 let autoTimer = 0;
 let autoBusy = false;
 let autoPending = false;
@@ -746,6 +762,7 @@ function setAutoStatus(text: string, kind: "" | "ok" | "busy" | "err" = "", titl
   el.title = title || text;
 }
 function refreshAutoStatus(): void {
+  if (via) return;
   $<HTMLInputElement>("#autoWrite").checked = autoWrite;
   if (!autoWrite) return setAutoStatus("");
   if (!device) return setAutoStatus("Waiting for keyboard");
@@ -789,7 +806,8 @@ async function autoWriteNow(): Promise<void> {
   if (autoPending) { autoPending = false; void autoWriteNow(); }
 }
 function toggleAutoWrite(on: boolean): void {
-  if (on) {
+  if (via) return;
+  if (on && !demoMode) {
     let acked = false;
     try { acked = localStorage.getItem("cerakey.autoWriteAck") === "1"; } catch { /* storage blocked */ }
     if (!acked && !confirm("Auto-write sends each change to the keyboard as soon as you make it.\n\n" +
@@ -801,7 +819,7 @@ function toggleAutoWrite(on: boolean): void {
     try { localStorage.setItem("cerakey.autoWriteAck", "1"); } catch { /* storage blocked */ }
   }
   autoWrite = on;
-  try { localStorage.setItem("cerakey.autoWrite", on ? "1" : "0"); } catch { /* storage blocked */ }
+  try { localStorage.setItem(autoWriteStorageKey(), on ? "1" : "0"); } catch { /* storage blocked */ }
   refreshAutoStatus();
   if (on) void autoWriteNow(); // send anything already pending
   if (tab === "presets") renderPanel();
@@ -833,6 +851,7 @@ function refreshPlan(): void {
 }
 
 function openWriteDialog(): void {
+  if (via) return;
   if (!cfg || !device) return;
   const dlg = $<HTMLDialogElement>("#writeDlg");
   const s = C().system;
@@ -866,6 +885,7 @@ function openWriteDialog(): void {
 }
 
 async function startWrite(): Promise<void> {
+  if (via) return;
   if (!cfg || !device || writing) return;
   if (autoBusy) return toast("Auto-write is busy; try again in a moment", "err");
   const steps = buildWritePlan(C(), writeOpts());
@@ -903,6 +923,66 @@ async function startWrite(): Promise<void> {
   if (autoPending) { autoPending = false; void autoWriteNow(); } else refreshAutoStatus();
 }
 
+// ---------- developer mode ----------
+function canSwitchKeyboard(): boolean {
+  if (opening || connecting || reading || writing || autoBusy || via?.busy) {
+    toast("Wait for the current operation to finish.", "err");
+    return false;
+  }
+  return !(hasUnwrittenChanges() || via?.dirty) || confirm("Discard unwritten changes and switch keyboards?");
+}
+async function resetEditor() {
+  clearTimeout(autoTimer);
+  await via?.close();
+  via = undefined;
+  await disconnect();
+  cfg = baseline = null;
+  undoStack = [];
+  selected.clear();
+  tab = "keymap";
+  layer = 0;
+  $("#editor").hidden = true;
+  $("#dropZone").hidden = false;
+  $("#editorStatus").textContent = "";
+  $<HTMLButtonElement>("#exportBtn").disabled = $<HTMLButtonElement>("#exportPlainBtn").disabled = $<HTMLButtonElement>("#undoBtn").disabled = true;
+  $<HTMLInputElement>("#autoWrite").disabled = false;
+  try { autoWrite = localStorage.getItem(autoWriteStorageKey()) === "1"; } catch { /* storage blocked */ }
+}
+async function startDemo() {
+  if (!canSwitchKeyboard()) return;
+  opening = true;
+  try {
+    await resetEditor();
+    demoMode = true;
+    $("#demoBanner").hidden = $("#demoExit").hidden = false;
+    if ($<HTMLSelectElement>("#demoBoard").value === "zen75") {
+      const board = zenDemoDefinition();
+      const simulated = new DemoVia(board);
+      via = new ViaEditor(board, download, async () => { await simulated.open(); return simulated; }, true);
+      await via.readKeyboard();
+    } else {
+      demoPeak = new DemoPeak();
+      device = demoPeak;
+      loadConfig(await readConfig(device, identityOf(device)));
+    }
+    toast("Simulated keyboard loaded", "ok");
+  } catch (error) { toast((error as Error).message, "err"); }
+  finally { opening = false; updateDeviceUi(); }
+}
+async function exitDemo() {
+  if (!canSwitchKeyboard()) return;
+  opening = true;
+  try {
+    await resetEditor();
+    demoMode = false;
+    demoPeak = undefined;
+    try { autoWrite = localStorage.getItem(autoWriteStorageKey()) === "1"; } catch { /* storage blocked */ }
+    $("#demoBanner").hidden = $("#demoExit").hidden = true;
+    updateDeviceUi();
+    toast("Developer mode exited");
+  } finally { opening = false; }
+}
+
 // ---------- wiring ----------
 function init(): void {
   for (const id of ["#startOpen", "#openFile"]) $(id).addEventListener("click", () => $("#fileInput").click());
@@ -918,14 +998,14 @@ function init(): void {
   document.addEventListener("keydown", e => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !/INPUT|TEXTAREA|SELECT/.test((e.target as HTMLElement).tagName)) {
       e.preventDefault();
-      undo();
+      if (via) via.undo(); else undo();
     }
   });
-  $("#osSeg").addEventListener("click", e => { const b = (e.target as HTMLElement).closest("button"); if (b) { os = b.dataset.os as OsKey; render(); } });
-  $("#layerSeg").addEventListener("click", e => { const b = (e.target as HTMLElement).closest("button"); if (b) { layer = Number(b.dataset.layer); render(); } });
-  $("#tabs").addEventListener("click", e => { const b = (e.target as HTMLElement).closest("button"); if (b) { tab = b.dataset.tab!; render(); } });
-  $("#selAll").addEventListener("click", () => { selected = new Set(LAYOUT.map(p => id(p.r, p.c)).filter(k => keyIndex[k])); render(); });
-  $("#selNone").addEventListener("click", () => { selected.clear(); render(); });
+  $("#osSeg").addEventListener("click", e => { if (via) return; const b = (e.target as HTMLElement).closest("button"); if (b) { os = b.dataset.os as OsKey; render(); } });
+  $("#layerSeg").addEventListener("click", e => { if (via) return; const b = (e.target as HTMLElement).closest("button"); if (b) { layer = Number(b.dataset.layer); render(); } });
+  $("#tabs").addEventListener("click", e => { if (via) return; const b = (e.target as HTMLElement).closest("button"); if (b) { tab = b.dataset.tab!; render(); } });
+  $("#selAll").addEventListener("click", () => { if (via) return; selected = new Set(LAYOUT.map(p => id(p.r, p.c)).filter(k => keyIndex[k])); render(); });
+  $("#selNone").addEventListener("click", () => { if (via) return; selected.clear(); render(); });
   $("#panel").addEventListener("click", onPanelClick);
   const kb = $("#keyboard");
   kb.addEventListener("mousedown", onKeyDown);
@@ -938,22 +1018,24 @@ function init(): void {
   window.addEventListener("drop", e => { const f = e.dataTransfer?.files?.[0]; if (f) void openFile(f); });
 
   // device
-  $("#connectBtn").addEventListener("click", () => void (device ? disconnect() : connect(true)));
+  $("#connectBtn").addEventListener("click", () => { if (!via && !reading && !writing && !autoBusy && !opening) void (device ? disconnect() : connect(true)); });
   $("#writeBtn").addEventListener("click", openWriteDialog);
   $("#readBtn").addEventListener("click", () => void readFromKeyboard());
   $("#readBtn2").addEventListener("click", () => void readFromKeyboard());
   $("#readClose").addEventListener("click", () => $<HTMLDialogElement>("#readDlg").close());
   $<HTMLDialogElement>("#readDlg").addEventListener("cancel", e => { if (reading) e.preventDefault(); });
   $<HTMLInputElement>("#autoWrite").addEventListener("change", e => toggleAutoWrite((e.target as HTMLInputElement).checked));
-  $("#autoStatus").addEventListener("click", () => { if ($("#autoStatus").classList.contains("err")) void autoWriteNow(); });
+  $("#autoStatus").addEventListener("click", () => { if (via) return; if ($("#autoStatus").classList.contains("err")) void autoWriteNow(); });
   $("#writeStart").addEventListener("click", () => void startWrite());
-  $("#writeCancel").addEventListener("click", () => { if (writing) writing.abort(); else $<HTMLDialogElement>("#writeDlg").close(); });
+  $("#writeCancel").addEventListener("click", () => { if (via) return; if (writing) writing.abort(); else $<HTMLDialogElement>("#writeDlg").close(); });
   $<HTMLDialogElement>("#writeDlg").addEventListener("cancel", e => { if (writing) e.preventDefault(); });
   $("#logBtn").addEventListener("click", () => download(lastLog.join("\n") + "\n", "peak60-write-log.txt", "text/plain"));
   if (hidSupported()) {
     navigator.hid.addEventListener("disconnect", e => { if (device && e.device === device.hid) { device = null; updateDeviceUi(); toast("Keyboard disconnected", "err"); } });
     void connect(false); // reconnect silently if permission was granted before
   }
+  $("#demoStart").addEventListener("click", () => void startDemo());
+  $("#demoExit").addEventListener("click", () => void exitDemo());
   updateDeviceUi();
   updatePassphraseUi();
 }

@@ -24,6 +24,13 @@
   </div>
 </header>
 
+<details class="developer-tools">
+  <summary>Developer mode</summary>
+  <div class="row"><label>Simulated keyboard <select id="demoBoard"><option value="peak60">Peak60</option><option value="zen75">ZEN75 (sample VIA layout)</option></select></label>
+  <button class="btn" id="demoStart">Load simulated keyboard</button><button class="btn" id="demoExit" hidden>Exit developer mode</button></div>
+  <p class="muted">Test edits, reads, writes, and reconnects in memory. No USB access. Reloading resets the simulated keyboards.</p>
+</details>
+<p id="demoBanner" class="demo-banner" role="status" hidden>Developer mode · simulated keyboard · changes stay in memory</p>
 <main id="app">
   <section id="dropZone" class="drop">
     <h1>Open your keyboard</h1>
@@ -37,6 +44,7 @@
 
   <section id="editor" hidden>
     <div class="info" id="info"></div>
+    <p id="editorStatus" class="muted" role="status"></p>
 
     <div class="toolbar">
       <div class="seg" id="osSeg">
@@ -53,7 +61,7 @@
     </div>
 
     <div id="keyboard" class="keyboard"></div>
-    <p class="hint">Click a key to select it. Shift/Ctrl+click or drag to select several.</p>
+    <p class="hint">Click a key to select it. Shift/Ctrl/Command+click to select several.</p>
 
     <nav class="tabs" id="tabs">
       <button data-tab="presets">✨ Presets</button>
@@ -66,42 +74,7 @@
     </nav>
     <div id="panel" class="panel"></div>
   </section>
-  <section id="viaEditor" hidden aria-label="VIA keyboard editor">
-    <h1 id="viaName"></h1>
-    <p class="muted" id="viaInfo"></p>
-    <div class="toolbar">
-      <button class="btn primary" id="viaRead">Connect and read</button>
-      <button class="btn" id="viaDisconnect" hidden>Disconnect</button>
-      <button class="btn" id="viaExport">Export keymap</button>
-      <button class="btn" id="viaWrite">Write changes</button>
-    </div>
-    <p role="status" id="viaStatus"></p>
-    <div id="viaLayerField" class="via-layers" hidden><span>Layer</span><div id="viaLayers" role="group" aria-label="Keymap layer"></div></div>
-    <div class="keyboard" id="viaBoard"></div>
-    <div class="toolbar via-selection">
-      <span id="viaSelection"></span>
-      <button class="btn small" id="viaAll">Select all</button>
-      <button class="btn small" id="viaClear">Clear selection</button>
-    </div>
-    <div id="viaTools" class="tabs" role="group" aria-label="Editor tools">
-      <button id="viaMappings" type="button">Key mapping</button>
-      <button id="viaSettings" type="button">Lighting settings</button>
-    </div>
-    <section id="viaBinding" aria-label="Key mapping">
-      <div class="binding-browser">
-        <div id="viaGroups" role="group" aria-label="Binding categories"></div>
-        <div id="viaChoices" role="group" aria-label="Available bindings"></div>
-      </div>
-      <details><summary>Enter a keycode</summary>
-        <label>16-bit keycode <input id="viaCode" type="text" size="8" placeholder="0x0004"></label>
-        <button class="btn" id="viaAssign">Stage binding</button>
-      </details>
-    </section>
-    <fieldset id="viaLighting" hidden><legend>Per-key RGB</legend>
-      <div id="viaLights"></div>
-      <p class="muted">Lighting changes apply directly to the keyboard.</p>
-    </fieldset>
-  </section>
+
 </main>
 
 <dialog id="writeDlg" class="dlg">
@@ -121,7 +94,7 @@
 
 <dialog id="readDlg" class="dlg">
   <h2>Reading from keyboard</h2>
-  <p class="muted">Keymaps (Windows and Mac), actuation, advanced keys, lighting and macros. Keep the keyboard plugged in.</p>
+  <p class="muted" id="readDescription">Keymaps (Windows and Mac), actuation, advanced keys, lighting and macros. Keep the keyboard plugged in.</p>
   <div class="progress" id="readProgress"><div class="bar"></div><span class="ptext"></span></div>
   <div id="readResult"></div>
   <div class="row dlg-actions"><span class="spacer"></span><button type="button" class="btn" id="readClose" hidden>Close</button></div>

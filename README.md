@@ -12,38 +12,66 @@ npm run dev
 Open the local address shown by Vite in Chrome or Edge. USB access requires WebHID and a page served over HTTPS or from `localhost`.
 Before you connect a keyboard, close other tabs that use it.
 
-## Assign a key on the ZEN75
+## Edit a ZEN75 configuration
+
+The ZEN75 uses the same editor toolbar and read/edit/write flow as the Peak60. Its tabs show presets, key mapping, supported lighting settings, Raw JSON, and macros when the firmware reports macro storage. Actuation, Rapid Trigger, and Peak60 advanced-key settings are omitted. VIA layers are numbered as reported by the keyboard; there is no separate Windows/Mac selector.
 
 The editor also supports other single-layout VIA definitions with rectangular keys. USB access supports VIA protocol versions 11 and 12.
 
-1. Click **Open layout or config…**.
-2. Select the keyboard definition, such as `ZEN75.json`. The preview shows each key and its matrix address.
-3. Connect the keyboard by USB.
-4. Click **Connect and read**.
-5. Select the matching keyboard. The editor reads its layers and key assignments.
-6. Select a layer number above the keyboard.
-7. Click the key to change. For multiple keys, hold Shift, Ctrl, or Command as you click each additional key.
-8. Under **Key mapping**, select a category.
-9. Select an assignment. To enter a numeric value, use **Enter a keycode** and then **Stage binding**.
-10. Click the write button that shows the number of changes. Before the first write, the editor downloads a backup of the current keymap.
+1. Click **Open layout or config…** and select the keyboard definition, such as `ZEN75.json`.
+2. Connect the keyboard by USB, then click **Read from keyboard** and select the matching keyboard. **Connect keyboard** can also connect without reading.
+3. Select a layer above the keyboard.
+4. Click a key to change. For multiple keys, hold Shift, Ctrl, or Command as you click each additional key.
+5. Under **Keymap**, select a category and assignment. Numeric keycodes are available under **Enter a keycode**.
+6. Under **Lighting**, change any available controls. These changes are staged just like key assignments.
+7. Click **Write to keyboard…**, choose **Only my changes** or **The whole configuration**, then **Start writing**.
 
-The editor reads back each changed assignment to verify the write. If a write fails, keep the editor open.
-Reconnect the keyboard if necessary. Read the keyboard again to check which changes still need a write.
+Enable **Auto-write** to send each edit immediately. **Undo** or Ctrl/Command+Z restores an edit; with Auto-write enabled, the undo is written too. Before the first write, the editor downloads a backup of the settings it read. Each write is read back to verify it.
 
-### Save or restore a keymap
+If a write fails, close the write dialog, keep the editor open, and reconnect if necessary. Read the keyboard again to check pending changes, then retry the write. Pending key, lighting, and macro edits survive a reread.
 
-**Export keymap** saves all layers, including pending changes. To restore a keymap that you saved with this editor, follow these steps.
+### Save or restore settings
 
-1. Open the matching keyboard definition.
-2. Click **Connect and read** to read the keyboard.
-3. Use **Open file…** to select the keymap backup.
-4. Review the pending changes.
-5. Click the write button to apply the changes.
+**Export configuration** saves all layers, loaded macro storage, and available lighting settings, including pending changes. To restore an export, open the matching keyboard definition, read the keyboard, open the backup using **Open file…**, review the changes, and write them. Older keymap-only backups still work.
 
-### Change ZEN75 lighting
+### ZEN75 presets
 
-Open **Lighting settings** to change the brightness, effect, speed, or color. The editor writes and verifies each change immediately.
-Keymap backups contain key assignments only.
+Open **✨ Presets** to apply compatible keymap and lighting settings. Caps Lock/Ctrl presets affect the selected layer. Select a non-base layer to add Vim or WASD arrows at the corresponding base-layer key positions. Lighting presets appear only for controls that were loaded; solid-color themes require a declared solid effect. Every preset can be undone and uses the normal write controls.
+
+These presets use VIA bindings and the keyboard's declared lighting controls. Peak60 actuation presets and per-key color themes cannot be sent through these controls.
+
+### ZEN75 macros
+
+Read the keyboard first. The editor queries its VIA macro slot count and shared storage size. If the firmware reports usable storage, **Macros** appears; otherwise the read status explains why it is unavailable.
+
+1. Select a macro slot such as **M0**.
+2. Append text or add key taps, key down/up actions, and delays. Edit, reorder, or remove actions in the table.
+3. Select the key or keys that should trigger it, then click **Assign M0 to selected keys**.
+4. Write the configuration, or use Auto-write. Undo also works for macro edits.
+
+Text supports ASCII, tabs, and newlines, and follows the host keyboard layout. Delays range from 0 to 9999 ms. Slots share the storage reported by the keyboard, so the editor rejects sequences that do not fit. VIA macros play once per key press; Peak60's repeat and special playback modes are not exposed by this interface.
+
+Macro writes pause playback while the shared buffer is updated and verify every chunk. If a write fails, reread and retry with the editor open. Pending edits remain available. Playback resumes after a successful write. Commands the action editor cannot decode are preserved in backups and Raw JSON.
+
+The implementation follows the [VIA macro transport](https://github.com/the-via/app/blob/master/src/utils/keyboard-api.ts) and [VIA 11/12 macro encoding](https://github.com/the-via/app/blob/master/src/utils/macro-api/macro-api.v11.ts).
+
+### ZEN75 Raw JSON
+
+**Raw JSON** edits the VIA configuration used by this editor, including layers, lighting, and loaded macro bytes. **Apply JSON** validates and stages changes; **Reload JSON** discards unapplied text. Keyboard identity, matrix dimensions, layer count, protocol, and macro storage size must match the open configuration. Unused matrix slots cannot be remapped. A failed validation leaves the draft unchanged.
+
+The VIA format differs from Peak60's `keyboard_config.json`; copying Peak60 fields into it cannot add firmware features. Older keymap-only VIA backups remain supported and leave existing macros unchanged when imported into a read configuration.
+
+## Test without a keyboard
+
+1. Expand **Developer mode** beneath the toolbar.
+2. Choose **Peak60** or **ZEN75 (sample VIA layout)**.
+3. Click **Load simulated keyboard**.
+
+Both simulated keyboards support reading, editing, writing, Auto-write, undo, and disconnect/reconnect. The ZEN75 demo includes presets, Raw JSON, and simulated macro storage. Settings stay in memory across simulated reconnects. Loading a new simulated keyboard or reloading the page resets them. A banner identifies developer mode; USB access is never used while it is active. Its Auto-write preference is separate from hardware mode.
+
+The ZEN75 demo uses an illustrative 75% layout rather than a bundled vendor definition. To test your exact layout, open its VIA definition while developer mode is active. Use **Read from keyboard** to populate it from a new simulated device.
+
+Click **Exit developer mode** to return to hardware use. Unwritten edits prompt before switching or exiting. Simulation exercises the editor and packet handling; it does not verify real keyboard firmware behavior.
 
 ## Edit a Peak60 configuration
 

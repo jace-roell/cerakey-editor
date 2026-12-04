@@ -1,0 +1,109 @@
+// @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { expect, it, vi } from "vitest";
+import { installDialogs } from "./ui-helpers";
+
+const el = <T extends HTMLElement = HTMLButtonElement>(id: string) => document.getElementById(id) as T;
+const click = (selector: string) => document.querySelector<HTMLButtonElement>(selector)!.click();
+const setAuto = (on: boolean) => {
+  el<HTMLInputElement>("autoWrite").checked = on;
+  el("autoWrite").dispatchEvent(new Event("change"));
+};
+const stage = (code: number) => {
+  click('#keyboard [data-index="0"]');
+  el<HTMLInputElement>("viaCode").value = String(code);
+  el("viaAssign").click();
+};
+const waitRead = () => vi.waitFor(() => expect(el("editorStatus").textContent).toContain("Read 4 layers"));
+const waitWrite = () => vi.waitFor(() => {
+  expect(el("editorStatus").textContent).toBe("Changes written and verified.");
+  expect(el<HTMLButtonElement>("readBtn").disabled).toBe(false);
+});
+
+it("uses the shared editor for both simulated boards, supports auto-write and undo, and exits without USB access", async () => {
+  document.documentElement.innerHTML = readFileSync(resolve(__dirname, "../index.html"), "utf8");
+  installDialogs();
+  localStorage.clear();
+  // Developer mode must also work in browsers without WebHID.
+  Reflect.deleteProperty(navigator, "hid");
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  URL.createObjectURL = vi.fn(() => "blob:test");
+  URL.revokeObjectURL = vi.fn();
+  await import("../src/main");
+  el<HTMLSelectElement>("demoBoard").value = "zen75";
+  el("demoStart").click();
+  await waitRead();
+  expect(el("demoBanner").hidden).toBe(false);
+  expect(el("editor").hidden).toBe(false);
+  expect(el("osSeg").hidden).toBe(true);
+  expect([...document.querySelectorAll<HTMLButtonElement>("#tabs button")].map(b => b.dataset.tab)).toEqual(["presets", "keymap", "lighting", "macros", "raw"]);
+  expect(el("devStatus").textContent).toContain("simulated");
+  expect(document.getElementById("viaEditor")).toBeNull();
+  stage(5);
+  el("writeBtn").click();
+  expect(el<HTMLDialogElement>("writeDlg").open).toBe(true);
+  expect(el("planSummary").textContent).toContain("1 setting");
+  el("writeStart").click();
+  await waitWrite();
+  el("writeCancel").click();
+  setAuto(true);
+  stage(6);
+  await waitWrite();
+  expect(document.querySelector('#keyboard [data-index="0"] .lbl')?.textContent).toBe("C");
+  document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true }));
+  await waitWrite();
+  expect(document.querySelector('#keyboard [data-index="0"] .lbl')?.textContent).toBe("B");
+  expect(localStorage.getItem("cerakey.autoWrite")).toBeNull();
+  setAuto(false);
+  el("connectBtn").click();
+  await vi.waitFor(() => expect(el("devStatus").textContent).toBe("No keyboard"));
+  el("connectBtn").click();
+  await vi.waitFor(() => expect(el("devStatus").textContent).toContain("connected"));
+  el("readBtn").click();
+  await waitRead();
+  expect(document.querySelector('#keyboard [data-index="0"] .lbl')?.textContent).toBe("B");
+
+  // An imported hardware layout remains simulated while developer mode is active.
+  Object.defineProperty(el("fileInput"), "files", { configurable: true, value: [{ name: "custom.json", text: async () => JSON.stringify({
+    name: "Custom VIA board", vendorId: 1, productId: 2, matrix: { rows: 1, cols: 2 }, layouts: { keymap: [["0,0", "0,1"]] },
+  }) }] });
+  el("fileInput").dispatchEvent(new Event("change"));
+  await vi.waitFor(() => expect(el("info").textContent).toContain("Custom VIA board"));
+  expect([...document.querySelectorAll<HTMLButtonElement>("#tabs button")].map(b => b.dataset.tab)).toEqual(["presets", "keymap", "raw"]);
+  el("readBtn").click();
+  await waitRead();
+  expect(document.querySelectorAll("#keyboard .key")).toHaveLength(2);
+  expect(el("devStatus").textContent).toContain("simulated");
+
+  // Reusing the same shell must restore Peak60-only tools and remove VIA listeners.
+  el<HTMLSelectElement>("demoBoard").value = "peak60";
+  el("demoStart").click();
+  await vi.waitFor(() => expect(el("info").textContent).toContain("Peak60"));
+  expect(el("osSeg").hidden).toBe(false);
+  expect(document.querySelectorAll("#keyboard .key")).toHaveLength(61);
+  expect(document.querySelector('#tabs [data-tab="performance"]')).not.toBeNull();
+  click('#tabs [data-tab="performance"]');
+  document.querySelector<HTMLElement>('#keyboard [data-id="1-1"]')!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+  window.dispatchEvent(new MouseEvent("mouseup"));
+  document.querySelector<HTMLInputElement>('[data-pf="normalPress"]')!.value = "1.25";
+  click('[data-act="perfApply"]');
+  el("writeBtn").click();
+  expect(el("writeBody").textContent).toContain("Actuation / RT");
+  el("writeStart").click();
+  await vi.waitFor(() => expect(el("writeResult").textContent).toContain("acknowledged"));
+  el("writeCancel").click();
+  el("readBtn").click();
+  await vi.waitFor(() => expect(el<HTMLDialogElement>("readDlg").open).toBe(false));
+  document.querySelector<HTMLElement>('#keyboard [data-id="1-1"]')!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+  window.dispatchEvent(new MouseEvent("mouseup"));
+  expect(document.querySelector<HTMLInputElement>('[data-pf="normalPress"]')!.value).toBe("1.25");
+  el("selNone").click();
+  expect(document.querySelectorAll("#keyboard .sel")).toHaveLength(0);
+  el("demoExit").click();
+  await vi.waitFor(() => expect(el("demoBanner").hidden).toBe(true));
+  expect(el("dropZone").hidden).toBe(false);
+  expect(el<HTMLButtonElement>("writeBtn").disabled).toBe(true);
+  vi.restoreAllMocks();
+});

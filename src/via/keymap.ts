@@ -1,5 +1,7 @@
 import { integer, record, type Definition, type LightControl } from "./definition";
 import type { ViaPort } from "./device";
+import { command } from "./protocol";
+import { validateMacros, type MacroBuffer } from "./macros";
 
 export interface Snapshot {
   format: "cerakey-via-keymap-v1";
@@ -9,6 +11,8 @@ export interface Snapshot {
   cols: number;
   protocol: number;
   layers: number[][];
+  lighting?: Record<string, number[]>;
+  macros?: MacroBuffer;
 }
 
 function compatibleProtocol(n: unknown): n is number { return n === 11 || n === 12; }
@@ -19,17 +23,14 @@ export function validateSnapshot(board: Definition, value: unknown): Snapshot {
       !compatibleProtocol(value.protocol) || !Array.isArray(value.layers) || !integer(value.layers.length, 1, 32) ||
       !value.layers.every(l => Array.isArray(l) && l.length === board.rows * board.cols && l.every(k => integer(k, 0, 65535))))
     throw Error("The keymap backup is invalid or belongs to another keyboard.");
+  if (value.lighting !== undefined && (!record(value.lighting) || !Object.values(value.lighting).every(v =>
+      Array.isArray(v) && v.every(n => integer(n, 0, 255))))) throw Error("Invalid lighting in backup.");
+  if (value.macros !== undefined) validateMacros(value.macros, value.protocol === 11 ? 16 : 128);
   return value as unknown as Snapshot;
 }
 
-async function command(port: ViaPort, bytes: number[], echo = bytes.length): Promise<Uint8Array> {
-  const reply = await port.exchange(bytes);
-  if (reply.length !== 32 || bytes.slice(0, echo).some((b, i) => reply[i] !== b))
-    throw Error("Unexpected VIA reply to command " + bytes[0] + ".");
-  return reply;
-}
 
-export async function readKeymap(port: ViaPort, board: Definition): Promise<Snapshot> {
+export async function readKeymap(port: ViaPort, board: Definition, progress: (done: number, total: number) => void = () => {}): Promise<Snapshot> {
   // The first read can wake a sleeping keyboard. Only retry this read-only query.
   let version: Uint8Array | undefined;
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -42,6 +43,7 @@ export async function readKeymap(port: ViaPort, board: Definition): Promise<Snap
   const size = board.rows * board.cols;
   if (!integer(count, 1, 32) || size * count * 2 > 65536) throw Error("Invalid layer count or keymap size.");
   const layers = Array.from({ length: count }, () => new Array<number>(size));
+  progress(0, count * size);
   for (let start = 0; start < count * size; start += 14) {
     const offset = start * 2;
     const length = Math.min(14, count * size - start) * 2;
@@ -50,6 +52,7 @@ export async function readKeymap(port: ViaPort, board: Definition): Promise<Snap
       const key = start + i / 2;
       layers[Math.floor(key / size)][key % size] = reply[4+i] * 256 + reply[5+i];
     }
+    progress(start + length / 2, count * size);
   }
   return { format: "cerakey-via-keymap-v1", vendorId: board.vendorId, productId: board.productId,
     rows: board.rows, cols: board.cols, protocol, layers };
@@ -94,10 +97,16 @@ export class Keymap {
     }
   }
 
-  async write(port: ViaPort): Promise<void> {
+  async write(port: ViaPort, options: { all?: boolean; signal?: AbortSignal; progress?: (done: number, total: number) => void } = {}): Promise<void> {
     if (!this.ready) throw Error("Read the keyboard before writing.");
     this.ready = false;
-    for (const { layer, r, c, index, code } of this.changes()) {
+    const edits = options.all ? this.draft.layers.flatMap((codes, layer) => this.board.keys.map(({ r, c }) => {
+      const index = r * this.board.cols + c;
+      return { layer, r, c, index, code: codes[index] };
+    })) : this.changes();
+    for (const [done, { layer, r, c, index, code }] of edits.entries()) {
+      if (options.signal?.aborted) throw Error("Write stopped. Read again to check pending changes.");
+      options.progress?.(done, edits.length);
       await command(port, [5, layer, r, c, code >> 8, code & 255]);
       const read = await command(port, [4, layer, r, c]);
       if (read[4] * 256 + read[5] !== code) throw Error(`Readback failed at layer ${layer}, key ${r},${c}.`);

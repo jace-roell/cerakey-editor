@@ -12,7 +12,19 @@ const ATTEMPTS = 3;
 
 export const hidSupported = (): boolean => typeof navigator !== "undefined" && "hid" in navigator;
 
-export class KeyboardDevice {
+export interface KeyboardConnection {
+  readonly name: string;
+  readonly vendorId: number;
+  readonly productId: number;
+  readonly hid?: HIDDevice;
+  readonly simulated?: boolean;
+  onTraffic: ((dir: "out" | "in", bytes: Uint8Array) => void) | null;
+  send(p: Uint8Array): Promise<Uint8Array>;
+  close(): Promise<void>;
+  info(): Promise<{ protocol: string; appVersion: string; sn: string }>;
+}
+
+export class KeyboardDevice implements KeyboardConnection {
   private queue: Uint8Array[] = [];
   private waiter: ((d: Uint8Array | null) => void) | null = null;
   /** Optional wire log for debugging: called for every packet sent and received. */

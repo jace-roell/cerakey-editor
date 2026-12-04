@@ -1,5 +1,7 @@
 import { bindings, groups, type Binding, type Group } from "./bindings";
 import { colorHex, hueSaturation } from "./color";
+import { effectGallery, KeyboardLightingPreview, previewBar } from "../lighting-preview";
+import { viaScene } from "../lighting-scenes";
 import { lightingPreview, viaPresets } from "./presets";
 import { decodeMacro, macrosEqual, macroKeycode, readMacros, replaceMacro, splitMacros, writeMacros, type MacroAction, type MacroBuffer } from "./macros";
 import { boardStyle, keyboardPreview, keyStyle } from "../layout";
@@ -14,8 +16,8 @@ const escape = (value: unknown) => String(value).replace(/[&<>"']/g, c => ({ "&"
 const panel = `<section id="viaBinding" aria-label="Key mapping">
   <div class="binding-browser"><div id="viaGroups" role="group" aria-label="Binding categories"></div><div id="viaChoices" role="group" aria-label="Available bindings"></div></div>
   <details><summary>Enter a keycode</summary><label>16-bit keycode <input id="viaCode" type="text" size="8" placeholder="0x0004"></label> <button class="btn" id="viaAssign">Apply</button></details>
-</section><fieldset id="viaLighting" hidden><legend>Lighting</legend><div id="viaLights"></div>
-<p class="muted">Lighting is staged with key mappings. Use Write to keyboard, or enable Auto-write.</p></fieldset>
+</section><section id="viaLightingPanel" hidden><fieldset id="viaLighting"><legend>Lighting</legend><div id="viaLights"></div>
+<p class="muted">Lighting is staged with key mappings. Use Write to keyboard, or enable Auto-write.</p></fieldset><div id="viaEffects"></div></section>
 <section id="viaPresets" aria-label="Presets" hidden></section>
 <section id="viaMacros" aria-label="Macros" hidden></section>
 <section id="viaRaw" aria-label="Raw JSON" hidden>
@@ -38,6 +40,9 @@ export class ViaEditor {
   private layer = 0;
   private group: Group = "Basic";
   private tab = "keymap";
+  private presetPreview?: string;
+  private effectPreview?: number;
+  private boardLights = new KeyboardLightingPreview();
   private macros?: MacroBuffer;
   private baseMacros?: MacroBuffer;
   private macroMessage = "Read from keyboard to check macro support.";
@@ -78,12 +83,14 @@ export class ViaEditor {
       const button = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-layer]");
       if (!button) return;
       this.layer = Number(button.dataset.layer);
+      this.presetPreview = undefined;
       this.render();
     });
     bind("tabs", "click", event => {
       const button = (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-tab]");
       if (!button) return;
       this.tab = button.dataset.tab!;
+      this.clearPreview();
       this.render();
     });
     bind("keyboard", "click", event => {
@@ -120,15 +127,40 @@ export class ViaEditor {
       this.stage(Number(text));
     });
     bind("viaPresets", "click", e => {
-      const id = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-preset]")?.dataset.preset;
-      if (!id || !this.map || this.busy) return;
-      const preset = viaPresets(board, this.map.draft, this.lights, this.layer).find(p => p.id === id);
-      if (!preset) return;
-      this.remember();
-      preset.apply();
-      this.render();
-      this.status(`Applied ${preset.name}. Changes are staged.`);
-      this.scheduleAutoWrite();
+      const target = (e.target as HTMLElement).closest<HTMLButtonElement>("button");
+      if (!target || this.busy) return;
+      if (target.dataset.previewPreset) {
+        this.presetPreview = target.dataset.previewPreset;
+        this.showCandidate();
+      } else if (target.dataset.preset) this.applyPreset(target.dataset.preset);
+    });
+    bind("viaEffects", "click", e => {
+      const button = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-preview-effect]");
+      if (!button || this.busy) return;
+      this.effectPreview = Number(button.dataset.previewEffect);
+      this.showCandidate();
+    });
+    bind("boardPreview", "click", e => {
+      const button = (e.target as HTMLElement).closest<HTMLButtonElement>("button");
+      if (!button || this.busy) return;
+      switch (button.dataset.boardPreview) {
+        case "motion":
+          this.boardLights.toggle();
+          button.textContent = this.boardLights.isPaused ? "Play" : "Pause";
+          break;
+        case "clear":
+          this.clearPreview();
+          this.render();
+          break;
+        case "apply":
+          if (this.presetPreview) this.applyPreset(this.presetPreview);
+          else if (this.effectPreview !== undefined) {
+            const effect = this.effectPreview;
+            this.clearPreview();
+            this.stageLight(2, [effect]);
+          }
+          break;
+      }
     });
     bind("viaRawJson", "input", () => { this.rawDirty = true; });
     bind("viaRawReload", "click", () => { this.rawDirty = false; this.renderRaw(); });
@@ -189,6 +221,8 @@ export class ViaEditor {
   async close(): Promise<void> {
     if (this.disposed) return;
     this.disposed = true;
+    this.boardLights.stop();
+    element("boardPreview").hidden = true;
     clearTimeout(this.timer);
     this.events.abort();
     await this.device?.close();
@@ -226,6 +260,43 @@ export class ViaEditor {
     this.render();
     this.scheduleAutoWrite();
   }
+  private clearPreview() {
+    this.presetPreview = this.effectPreview = undefined;
+  }
+
+  private showCandidate() {
+    this.render();
+    const bar = element("boardPreview");
+    bar.scrollIntoView?.({ block: "nearest" });
+    bar.querySelector<HTMLButtonElement>("[data-board-preview=apply]")?.focus({ preventScroll: true });
+  }
+
+  private applyPreset(id: string) {
+    if (!this.map || this.busy) return;
+    const preset = viaPresets(this.board, this.map.draft, this.lights, this.layer).find(p => p.id === id);
+    if (!preset) return;
+    this.remember();
+    this.clearPreview();
+    preset.apply();
+    this.render();
+    this.status(`Applied ${preset.name}. Changes are staged.`);
+    this.scheduleAutoWrite();
+  }
+
+  private stageLight(id: number, values: number[]) {
+    const control = this.board.lights.find(c => c.id === id);
+    if (!control || !this.validLight(control, values)) {
+      this.render();
+      this.status("Invalid lighting value.");
+      return;
+    }
+    this.remember();
+    this.lights.set(id, values);
+    this.render();
+    this.status("Lighting staged. Select Write to keyboard to apply it.");
+    this.scheduleAutoWrite();
+  }
+
   private status(message: string) { element("editorStatus").textContent = message; }
   private snapshot(snapshot = this.map!.draft, lights = this.lights, macros: MacroBuffer | null = this.macros ?? null): Snapshot {
     return { ...snapshot, lighting: Object.fromEntries(lights), macros: macros ? structuredClone(macros) : undefined };
@@ -480,24 +551,31 @@ export class ViaEditor {
     element("layerSeg").hidden = !map;
     element("layerSeg").setAttribute("role", "group");
     element("layerSeg").setAttribute("aria-label", "Keymap layer");
-    const options = map ? bindings(this.board, { ...map.draft, macros: this.macros }) : new Map<number, Binding>();
+    const previewSnapshot = map && this.presetPreview ? structuredClone(map.draft) : map?.draft;
+    const previewLights = this.presetPreview ? copyLights(this.lights) : this.lights;
+    const preset = previewSnapshot && this.presetPreview
+      ? viaPresets(this.board, previewSnapshot, previewLights, this.layer).find(p => p.id === this.presetPreview)
+      : undefined;
+    preset?.apply();
+    const options = previewSnapshot ? bindings(this.board, { ...previewSnapshot, macros: this.macros }) : new Map<number, Binding>();
     const grid = document.createElement("div");
     grid.className = "kb-inner";
     grid.style.cssText = boardStyle(this.board.keys);
-    const light = this.tab === "lighting" ? lightingPreview(this.board, this.lights) : undefined;
+
     for (const key of this.board.keys) {
       const i = key.r * this.board.cols + key.c;
       const addr = key.r + "," + key.c;
-      const code = map?.draft.layers[this.layer][i];
+      const code = previewSnapshot?.layers[this.layer][i];
       const btn = document.createElement("button");
       btn.className = "key";
       btn.type = "button";
       btn.style.cssText = keyStyle(key);
       btn.dataset.index = String(i);
+      btn.dataset.previewKey = `${key.r}:${key.c}`;
       btn.dataset.tone = key.color === "#aaaaaa" ? "modifier" : key.color === "#777777" ? "accent" : "";
       btn.setAttribute("aria-pressed", String(this.selection.has(i)));
       btn.classList.toggle("sel", this.selection.has(i));
-      btn.classList.toggle("changed", code !== map?.base.layers[this.layer][i]);
+      btn.classList.toggle("changed", code !== (preset?.group === "Keymap" ? map?.draft : map?.base)?.layers[this.layer][i]);
       const label = document.createElement("span");
       label.className = "lbl";
       label.textContent = code === undefined ? addr : options.get(code)?.label ?? hex(code);
@@ -507,16 +585,21 @@ export class ViaEditor {
         const sub = document.createElement("span");
         sub.className = "sub"; sub.textContent = addr; btn.append(sub);
       }
-      if (light) {
-        const swatch = document.createElement("span");
-        swatch.className = "swatch";
-        swatch.style.background = light;
-        btn.append(swatch);
-      }
       btn.title = code === undefined ? addr : (options.get(code)?.description ?? "Keycode") + " · " + addr + " · " + hex(code);
       grid.append(btn);
     }
-    element("keyboard").replaceChildren(grid);
+    const keyboard = element("keyboard");
+    keyboard.replaceChildren(grid);
+    const scene = this.tab === "lighting" || (this.tab === "presets" && preset?.group !== "Keymap")
+      ? viaScene(this.board, previewLights, this.effectPreview) : undefined;
+    this.boardLights.show(keyboard, this.board.keys, scene);
+    const bar = element("boardPreview");
+    bar.hidden = !scene && !preset;
+    const effect = this.board.lights.find(c => c.id === 2)?.choices?.find(([, id]) => id === this.effectPreview);
+    bar.innerHTML = previewBar(preset?.name ?? (this.effectPreview === undefined ? "Current lighting"
+      : effect?.[0].replaceAll("_", " ") ?? `Device effect ${this.effectPreview}`),
+    this.busy ? undefined : preset ? "Apply preset" : this.effectPreview !== undefined ? "Use effect" : undefined,
+    scene, this.boardLights.isPaused, escape);
     const first = [...this.selection][0];
     element("selCount").textContent = this.selection.size === 1
       ? `Selected key ${Math.floor(first / this.board.cols)},${first % this.board.cols}`
@@ -563,8 +646,10 @@ export class ViaEditor {
 
   private renderLights() {
     const area = element<HTMLFieldSetElement>("viaLighting");
-    area.hidden = this.tab !== "lighting";
+    const panel = element("viaLightingPanel");
+    panel.hidden = this.tab !== "lighting";
     area.disabled = this.busy || !this.map;
+    if (panel.hidden) return;
     const list = element("viaLights");
     list.replaceChildren();
     if (!this.lights.size) list.textContent = "Read from keyboard to load the supported lighting settings.";
@@ -572,6 +657,7 @@ export class ViaEditor {
       const values = this.lights.get(control.id);
       const effect = this.lights.get(2)?.[0];
       if (!values || (control.excludedEffects.length && (effect === undefined || control.excludedEffects.includes(effect)))) continue;
+      if (control.id === 2 && control.choices) continue;
       const row = document.createElement("label");
       const label = document.createElement("span");
       label.textContent = control.label;
@@ -608,23 +694,31 @@ export class ViaEditor {
       input.onchange = () => {
         if (this.busy) return;
         const next = control.id === 4 ? hueSaturation(input.value, values[0]) : [Number(input.value)];
-        if (!this.validLight(control, next)) return this.status("Invalid lighting value.");
-        this.remember();
-        this.lights.set(control.id, next);
-        this.render();
-        this.status("Lighting staged. Select Write to keyboard to apply it.");
-        this.scheduleAutoWrite();
+        this.stageLight(control.id, next);
         document.getElementById(id)?.focus({ preventScroll: true });
       };
       field.append(input);
       row.append(field);
       list.append(row);
     }
+    const gallery = element("viaEffects");
+    const mode = this.lights.get(2)?.[0];
+    const choices = this.board.lights.find(c => c.id === 2)?.choices;
+    if (mode === undefined || !choices) {
+      gallery.replaceChildren();
+      return;
+    }
+    const effects = choices.map(([name, id]) => ({ name: name.replaceAll("_", " "), id, scene: viaScene(this.board, this.lights, id)! }));
+    if (!choices.some(([, id]) => id === mode)) effects.push({ name: `Device effect ${mode}`, id: mode, scene: viaScene(this.board, this.lights, mode)! });
+    const activeName = effects.find(effect => effect.id === mode)?.name ?? `Device effect ${mode}`;
+    gallery.innerHTML = `<h3 class="effects-heading">Effects <small>Current · ${escape(activeName)}</small></h3><p class="note">Choose an effect to preview it above. The animation is an approximation of the firmware effect.</p>
+      ${effectGallery(effects, this.effectPreview ?? mode, escape)}`;
   }
 
   private renderPresets() {
     const area = element("viaPresets");
     area.hidden = this.tab !== "presets";
+    if (area.hidden) return;
     area.replaceChildren();
     if (!this.map) { area.textContent = "Read from keyboard or open a backup to use presets."; return; }
     const presets = viaPresets(this.board, this.map.draft, this.lights, this.layer);
@@ -655,7 +749,16 @@ export class ViaEditor {
           const color = lightingPreview(this.board, previewLights, true);
           card.innerHTML = keyboardPreview(this.board.keys, () => color);
         }
-        card.append(name, description, button);
+        const preview = document.createElement("button");
+        preview.className = "btn small";
+        preview.textContent = "Preview";
+        preview.dataset.previewPreset = preset.id;
+        preview.setAttribute("aria-pressed", String(this.presetPreview === preset.id));
+        preview.disabled = this.busy;
+        const actions = document.createElement("div");
+        actions.className = "preset-actions";
+        actions.append(preview, button);
+        card.append(name, description, actions);
         grid.append(card);
       }
       section.append(heading, grid);

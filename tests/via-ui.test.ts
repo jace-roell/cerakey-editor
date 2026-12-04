@@ -135,12 +135,12 @@ it("stages lighting until writing, includes it in backups, and hides controls fo
   await vi.waitFor(() => expect(button("editorStatus").textContent).toContain("written and verified"));
   expect(values[4]).toEqual([0, 255]);
   button("writeCancel").click();
-  input("viaLight2").value = "0";
-  input("viaLight2").dispatchEvent(new Event("change"));
+  document.querySelector<HTMLButtonElement>('[data-preview-effect="0"]')!.click();
+  document.querySelector<HTMLButtonElement>('[data-board-preview="apply"]')!.click();
   await vi.waitFor(() => expect(document.getElementById("viaLight4")).toBeNull());
   expect(values[2]).toEqual([1]);
   button("undoBtn").click();
-  expect(input("viaLight2").value).toBe("1");
+  expect(document.querySelector('[data-preview-effect="1"]')?.getAttribute("aria-pressed")).toBe("true");
   expect(input("viaLight4").value).toBe("#ff0000");
   expect(editor.dirty).toBe(false);
 });

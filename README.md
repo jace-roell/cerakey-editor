@@ -61,6 +61,12 @@ The implementation follows the [VIA macro transport](https://github.com/the-via/
 
 The VIA format differs from Peak60's `keyboard_config.json`; copying Peak60 fields into it cannot add firmware features. Older keymap-only VIA backups remain supported and leave existing macros unchanged when imported into a read configuration.
 
+## Preview presets and lighting
+
+In **Presets**, select **Preview** to see what will change on the main keyboard. In **Lighting**, select an effect tile to try it on the same keyboard. Reactive previews simulate occasional key presses. Use **Pause** to stop the motion.
+
+Previews run in the browser and approximate the firmware effects. **Apply preset** or **Use effect** stages the settings and follows the normal write or Auto-write flow.
+
 ## Test without a keyboard
 
 1. Expand **Developer mode** beneath the toolbar.

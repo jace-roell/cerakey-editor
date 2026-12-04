@@ -4,6 +4,8 @@ import { parseDefinition, record } from "./via/definition";
 import { ViaDevice, matchesVia, viaFilter } from "./via/device";
 import { zen75 } from "./via/zen75";
 import { ViaEditor } from "./via/editor";
+import { effectGallery, KeyboardLightingPreview, previewBar } from "./lighting-preview";
+import { peakScene } from "./lighting-scenes";
 import { boardStyle, keyboardPreview, keyStyle } from "./layout";
 import {
   ADV_TYPES, EMPTY_ADV, FN1, LAYOUT, LIGHT_MODES, MACRO_BASE, MACRO_MODES, MOD_BITS,
@@ -51,6 +53,9 @@ let keyIndex: Record<string, KeyConfig> = {};
 let os: OsKey = "win";
 let layer = 0;
 let tab = "keymap";
+let presetPreview: string | undefined;
+let effectPreview: number | undefined;
+const boardLights = new KeyboardLightingPreview();
 let selected = new Set<string>();
 let undoStack: string[] = [];
 let curMacro = 0;
@@ -117,6 +122,7 @@ function undo(): void {
 function loadConfig(next: KeyboardConfig): void {
   try { autoWrite = localStorage.getItem(autoWriteStorageKey()) === "1"; } catch { /* storage blocked */ }
   $<HTMLInputElement>("#autoWrite").disabled = false;
+  presetPreview = effectPreview = undefined;
   cfg = next;
   baseline = clone(next);
   undoStack = [];
@@ -153,6 +159,7 @@ async function openFile(file: File): Promise<void> {
       clearTimeout(autoTimer);
       await via?.close();
       await disconnect();
+      boardLights.stop();
       cfg = baseline = null;
       undoStack = [];
       const simulated = demoMode ? new DemoVia(board) : undefined;
@@ -262,29 +269,41 @@ function renderInfo(): void {
 }
 
 function renderKeyboard(): void {
+  const preset = tab === "presets" ? PRESETS.find(p => p.id === presetPreview) : undefined;
+  const display = preset ? clone(C()) : C();
+  preset?.apply(display);
+  const displayKeys = preset ? new Map(display.keyboards.flat().map(key => [id(key.row, key.col), key])) : undefined;
   let html = `<div class="kb-inner" style="${boardStyle(LAYOUT)}">`;
   for (const p of LAYOUT) {
-    const key = keyAt(p.r, p.c);
+    const key = displayKeys?.get(id(p.r, p.c)) ?? keyAt(p.r, p.c);
     if (!key) continue;
     const code = bindOf(key, os, layer);
     const def = defaultOf(key, os, layer);
     const trans = layer > 0 && code === 1;
     const lbl = trans ? label(bindOf(key, os, 0)) : label(code);
     let sub = "";
-    if (tab === "performance") {
+    if (tab === "performance" || preset?.group === "Actuation") {
       const pf = key.performance;
       sub = isRT(pf) ? `RT ${fmt(pf.rtPress)}/${fmt(pf.rtRelease)}` : `${fmt(pf.normalPress)}mm`;
     } else if (trans) sub = "Transparent";
-    const cls = ["key", selected.has(id(p.r, p.c)) && "sel", code !== def && "changed", trans && "trans"].filter(Boolean).join(" ");
-    const col = tab === "lighting" ? keyColor(C(), key, p.r, p.c) : null;
+    const changed = preset?.group === "Keymap" ? code !== bindOf(keyAt(p.r, p.c), os, layer) : code !== def;
+    const cls = ["key", selected.has(id(p.r, p.c)) && "sel", changed && "changed", trans && "trans"].filter(Boolean).join(" ");
     const adv = advType(key);
-    html += `<div class="${cls}" data-id="${id(p.r, p.c)}" title="${esc(describe(code))}  [r${p.r} c${p.c}]"
+    html += `<div class="${cls}" data-id="${id(p.r, p.c)}" data-preview-key="${p.r}:${p.c}" title="${esc(describe(code))}  [r${p.r} c${p.c}]"
       style="${keyStyle(p)}">
       <div class="lbl${lbl.length > 7 ? " long" : ""}">${esc(lbl)}</div><div class="sub">${esc(sub)}</div>
-      ${adv ? `<span class="tag">${adv}</span>` : ""}
-      ${col ? `<span class="swatch" style="background:rgb(${col.R},${col.G},${col.B})"></span>` : ""}</div>`;
+      ${adv ? `<span class="tag">${adv}</span>` : ""}</div>`;
   }
   $("#keyboard").innerHTML = html + "</div>";
+  const scene = tab === "lighting" ? peakScene(display, effectPreview, effectPreview !== undefined)
+    : tab === "presets" && (!preset || preset.group === "Lighting") ? peakScene(display, 0, !!preset)
+    : undefined;
+  boardLights.show($("#keyboard"), LAYOUT, scene);
+  const bar = $("#boardPreview");
+  bar.hidden = !scene && !preset;
+  bar.innerHTML = previewBar(preset?.name ?? (effectPreview !== undefined ? LIGHT_MODES[effectPreview] : undefined)
+    ?? (tab === "presets" ? "Custom colors" : "Current lighting"),
+    preset ? "Apply preset" : effectPreview !== undefined ? "Use effect" : undefined, scene, boardLights.isPaused, esc);
 }
 
 const needSel = (html: string): string =>
@@ -318,7 +337,8 @@ function presetPanel(): string {
     ${PRESETS.filter(p => p.group === g).map(p => `<div class="preset">
       ${g === "Lighting" ? miniKeyboard(p) : ""}
       <b>${esc(p.name)}</b><p>${esc(p.desc)}</p>
-      <button class="btn small primary" data-act="preset" data-preset="${p.id}">Apply</button></div>`).join("")}
+      <div class="preset-actions"><button class="btn small" data-preview-preset="${p.id}" aria-pressed="${presetPreview === p.id}">Preview</button>
+      <button class="btn small primary" data-act="preset" data-preset="${p.id}">Apply</button></div></div>`).join("")}
   </div></div>`).join("") + `<p class="note">Every preset can be undone with Ctrl+Z.${autoWrite && device ? " Auto-write is on, so the keyboard updates as soon as you apply one." : ""}</p>`;
 }
 
@@ -416,7 +436,8 @@ function lightPanel(): string {
   const area = lightArea(C());
   const L = area ? C().v2light[area]?.light : undefined;
   if (!L) return `<p class="muted">No lighting data in this file.</p>`;
-  const modeOpts = Object.entries(LIGHT_MODES).map(([v, n]) => `<option value="${v}" ${Number(v) === L.mode ? "selected" : ""}>${v} · ${esc(n)}</option>`).join("");
+  const effects = Object.entries(LIGHT_MODES).map(([id, name]) => ({ id: Number(id), name, scene: peakScene(C(), Number(id), true)! }));
+  if (!(L.mode in LIGHT_MODES)) effects.push({ id: L.mode, name: `Device effect ${L.mode}`, scene: peakScene(C(), L.mode, true)! });
   const keys = selKeys();
   const c0 = keys.length ? keyColor(C(), keys[0], keys[0].row, keys[0].col) : null;
   const hexc = c0 ? "#" + [c0.R, c0.G, c0.B].map(v => v.toString(16).padStart(2, "0")).join("") : "#4f9dff";
@@ -424,21 +445,24 @@ function lightPanel(): string {
     <h3>Effect (${esc(area)})</h3>
     <label class="field"><span>Lighting</span><span><select data-light="open">
       ${["Open", "Close"].map(v => `<option ${L.open === v ? "selected" : ""}>${v}</option>`).join("")}</select></span></label>
-    <label class="field"><span>Mode</span><span><select data-light="mode">${modeOpts}</select></span></label>
+    <p class="note">Current effect · ${esc(LIGHT_MODES[L.mode] ?? `Device effect ${L.mode}`)}</p>
     <label class="field"><span>Brightness</span><span><input type="range" min="0" max="100" data-light="luminance" value="${L.luminance}"> <b>${L.luminance}</b></span></label>
     <label class="field"><span>Speed</span><span><input type="range" min="0" max="100" data-light="speed" value="${L.speed}"> <b>${L.speed}</b></span></label>
     <label class="field"><span>Direction</span><span><select data-light="direction">
       ${["Forward", "Backward"].map(v => `<option ${L.direction === v ? "selected" : ""}>${v}</option>`).join("")}</select></span></label>
     <label class="field"><span>Palette color index</span><span><input type="number" min="0" max="7" data-light="selectStaticColor" value="${L.selectStaticColor}"></span></label>
-    <p class="note">Mode names come from the official editor's code and may not match what the Peak60 shows. The number is what the keyboard stores. Per-key colors are used by the custom-lighting mode.</p>
+
   </div><div class="card">
     <h3>Per-key color</h3>
     ${needSel(`<div class="row"><input type="color" id="keyColor" value="${hexc}">
       <button class="btn primary small" data-act="colorApply">Apply to ${keys.length} key${keys.length > 1 ? "s" : ""}</button>
       <button class="btn small" data-act="colorClear">Clear selected</button></div>`)}
     <div class="row"><button class="btn small danger" data-act="colorClearAll">Clear all custom colors</button></div>
-    <p class="note">The colored strip under each key shows its custom color.</p>
-  </div></div>`;
+    <p class="note">Use the static effect to see custom colors on the keyboard.</p>
+  </div></div>
+  <h3 class="effects-heading">Effects</h3>
+  <p class="note">Choose an effect to preview it above. The animation is an approximation of the firmware effect.</p>
+  ${effectGallery(effects, effectPreview ?? L.mode, esc)}`;
 }
 function setColor(keys: KeyConfig[], rgb: [number, number, number] | null): void {
   const area = lightArea(C());
@@ -558,6 +582,17 @@ function bindPanel(): void {
 function onPanelClick(e: Event): void {
   if (via) return;
   const t = e.target as HTMLElement;
+  const light = t.closest<HTMLButtonElement>("[data-preview-effect]");
+  const preset = t.closest<HTMLButtonElement>("[data-preview-preset]");
+  if (light || preset) {
+    effectPreview = light ? Number(light.dataset.previewEffect) : undefined;
+    presetPreview = preset?.dataset.previewPreset;
+    if (presetPreview === "vim" || presetPreview === "nav") layer = 1;
+    render();
+    $("#boardPreview").scrollIntoView?.({ block: "nearest" });
+    $("#boardPreview [data-board-preview=apply]").focus({ preventScroll: true });
+    return;
+  }
   const chip = t.closest<HTMLElement>(".chip");
   if (chip) return assign(Number(chip.dataset.code));
   const mb = t.closest<HTMLElement>("[data-macro]");
@@ -571,6 +606,7 @@ function onPanelClick(e: Event): void {
     case "preset": {
       const p = PRESETS.find(x => x.id === b.dataset.preset);
       if (!p) return;
+      presetPreview = undefined;
       mutate(() => p.apply(C()));
       return toast(`Applied "${p.name}"`, "ok");
     }
@@ -956,6 +992,8 @@ async function resetEditor() {
   await via?.close();
   via = undefined;
   await disconnect();
+  boardLights.stop();
+  presetPreview = effectPreview = undefined;
   cfg = baseline = null;
   undoStack = [];
   selected.clear();
@@ -1023,9 +1061,34 @@ function init(): void {
   });
   $("#osSeg").addEventListener("click", e => { if (via) return; const b = (e.target as HTMLElement).closest("button"); if (b) { os = b.dataset.os as OsKey; render(); } });
   $("#layerSeg").addEventListener("click", e => { if (via) return; const b = (e.target as HTMLElement).closest("button"); if (b) { layer = Number(b.dataset.layer); render(); } });
-  $("#tabs").addEventListener("click", e => { if (via) return; const b = (e.target as HTMLElement).closest("button"); if (b) { tab = b.dataset.tab!; render(); } });
+  $("#tabs").addEventListener("click", e => { if (via) return; const b = (e.target as HTMLElement).closest("button"); if (b) { tab = b.dataset.tab!; presetPreview = effectPreview = undefined; render(); } });
   $("#selAll").addEventListener("click", () => { if (via) return; selected = new Set(LAYOUT.map(p => id(p.r, p.c)).filter(k => keyIndex[k])); render(); });
   $("#selNone").addEventListener("click", () => { if (via) return; selected.clear(); render(); });
+  $("#boardPreview").addEventListener("click", event => {
+    if (via || !cfg) return;
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>("button");
+    const action = button?.dataset.boardPreview;
+    if (action === "motion") {
+      boardLights.toggle();
+      button!.textContent = boardLights.isPaused ? "Play" : "Pause";
+    } else if (action === "clear") {
+      presetPreview = effectPreview = undefined;
+      render();
+    } else if (action === "apply") {
+      const preset = PRESETS.find(p => p.id === presetPreview);
+      const effect = effectPreview;
+      presetPreview = effectPreview = undefined;
+      if (preset) mutate(() => preset.apply(C()));
+      else if (effect !== undefined) {
+        const area = lightArea(C());
+        if (area) mutate(() => {
+          const lighting = C().v2light[area].light;
+          lighting.mode = effect;
+          lighting.open = "Open";
+        });
+      }
+    }
+  });
   $("#panel").addEventListener("click", onPanelClick);
   const kb = $("#keyboard");
   kb.addEventListener("mousedown", onKeyDown);
